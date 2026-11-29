@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.11.26-1f303fc437';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.11.29-7f38df4145';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -589,6 +589,37 @@
     return e.message || 'No pude verificar la huella.';
   }
 
+  async function aplicarResultadoAprobacion(aprobacion, resultado) {
+    if (aprobacion.tipo === TIPO_APAGAR) {
+      ponerCuentaApagado(resultado.apagado_faltan_seg || 0);
+      pintarPc();
+    } else if (aprobacion.tipo === TIPO_RESPONDER) {
+      // Contesta por el chat de Doof cuando el agente termine: aquí no hay nada que esperar en pantalla.
+      avisar('Enviado. Te aviso por el chat cuando conteste.');
+      await cargarAprobaciones();
+      await cargarAgentes();
+      return true;
+    } else if (aprobacion.tipo === TIPO_CONTACTAR) {
+      avisar(`Enviado a Antigravity en «${resultado.proyecto || 'el proyecto'}». Te aviso por el chat cuando termine.`);
+      await cargarAprobaciones();
+      await cargarAgentes();
+      return true;
+    } else if (aprobacion.tipo === TIPO_LLAVE) {
+      await window.MiniDoof.instalar(resultado.clave);
+      await cargarAprobaciones();
+      avisar('Llave instalada. Ya sirve con la PC apagada.');
+      await irASeccion('mini');
+      return true;
+    } else {
+      S.esperando = true;
+      S.desde = Date.now();
+      S.herramienta = aprobacion.tipo === TIPO_PAGO ? 'pago_aprobado' : 'mandar_whatsapp';
+      irAChat();
+      pintarMensajes();
+    }
+    return false;
+  }
+
   async function confirmarConHuella(aprobacion, boton) {
     boton.disabled = true;
     try {
@@ -611,35 +642,20 @@
         },
         clientExtensionResults: firma.getClientExtensionResults(),
       });
-      if (aprobacion.tipo === TIPO_APAGAR) {
-        ponerCuentaApagado(resultado.apagado_faltan_seg || 0);
-        pintarPc();
-      } else if (aprobacion.tipo === TIPO_RESPONDER) {
-        // Contesta por el chat de Doof cuando el agente termine: aquí no hay nada que esperar en pantalla.
-        avisar('Enviado. Te aviso por el chat cuando conteste.');
-        await cargarAprobaciones();
-        await cargarAgentes();
-        return;
-      } else if (aprobacion.tipo === TIPO_CONTACTAR) {
-        avisar(`Enviado a Antigravity en «${resultado.proyecto || 'el proyecto'}». Te aviso por el chat cuando termine.`);
-        await cargarAprobaciones();
-        await cargarAgentes();
-        return;
-      } else if (aprobacion.tipo === TIPO_LLAVE) {
-        await window.MiniDoof.instalar(resultado.clave);
-        await cargarAprobaciones();
-        avisar('Llave instalada. Ya sirve con la PC apagada.');
-        await irASeccion('mini');
-        return;
-      } else {
-        S.esperando = true;
-        S.desde = Date.now();
-        S.herramienta = aprobacion.tipo === TIPO_PAGO ? 'pago_aprobado' : 'mandar_whatsapp';
-        irAChat();
-        pintarMensajes();
-      }
+      if (await aplicarResultadoAprobacion(aprobacion, resultado)) return;
     } catch (e) {
       avisar(mensajeDeHuella(e));
+    }
+    await cargarAprobaciones();
+  }
+
+  async function confirmarLocalEnPc(aprobacion, boton) {
+    boton.disabled = true;
+    try {
+      const resultado = await postJson(`/aprobaciones/${aprobacion.id}/confirmar-local`);
+      if (await aplicarResultadoAprobacion(aprobacion, resultado)) return;
+    } catch (e) {
+      avisar(e.message || 'No pude confirmarlo en la PC.');
     }
     await cargarAprobaciones();
   }
@@ -863,7 +879,10 @@
   function ponerAccionesDeHuella(caja, aprobacion, textoPrincipal, textoSinHuella) {
     const acciones = document.createElement('div');
     acciones.className = 'acciones';
-    if (!huellaDisponible()) {
+    if (!ES_REMOTO) {
+      const textoLocal = textoPrincipal.replace(/\s+con huella$/i, '') + ' en esta PC';
+      acciones.append(botonDe(textoLocal, (b) => confirmarLocalEnPc(aprobacion, b), true));
+    } else if (!huellaDisponible()) {
       const nota = document.createElement('p');
       nota.className = 'nota';
       nota.textContent = 'La huella solo funciona en la app instalada del teléfono.';
@@ -1373,7 +1392,7 @@
     else if (vista === 'investigador') pintarInvestigador();
     else if (vista === 'mini') abrirMini();
     else if (vista === 'agente-p') abrirAgenteP();
-    else { pintarPc(); pintarAccesoMini(); }
+    else { pintarPc(); pintarAccesoWacon(); pintarAccesoMini(); }
     $('#vista-' + vista).scrollTop = 0;
     refrescarSeccion();
   }
@@ -2501,6 +2520,7 @@
   const segundosParaApagar = () => Math.max(0, Math.ceil((S.apagadoHasta - Date.now()) / 1000));
 
   async function cargarPc() {
+    const promWacon = !ES_REMOTO ? cargarWacon() : Promise.resolve();
     try {
       S.pc = await api('/pc');
       S.pcFalla = null;
@@ -2514,7 +2534,8 @@
       S.pc = null;
       S.pcFalla = e;
     }
-    if (S.vista === 'pc') pintarPc();
+    await promWacon;
+    if (S.vista === 'pc') { pintarPc(); pintarAccesoWacon(); }
     else if (S.vista === 'inicio') pintarEstadoCasa();
     guardarCache();
   }
@@ -2590,6 +2611,126 @@
     }
   }
 
+  // ---------------------------------------------------------------- WhatsApp (Wacon, solo en esta PC)
+  const CLAVE_CUENTA_WACON = 'doof_wacon_cuenta';
+  const cuentaWaconGuardada = () => (leerGuardado(CLAVE_CUENTA_WACON) === 'doof' ? 'doof' : 'personal');
+  const W = { cuenta: cuentaWaconGuardada(), datos: null, falla: null, abriendo: false };
+
+  function actualizarBotonMenuWacon() {
+    const b = $('#menu-wacon');
+    if (!b || ES_REMOTO) return;
+    b.hidden = false;
+    b.textContent = W.cuenta === 'doof' ? 'Abrir WhatsApp de Doof (Wacon)' : 'Abrir WhatsApp (Wacon)';
+  }
+
+  async function cargarWacon() {
+    if (ES_REMOTO) return;
+    try {
+      W.datos = await api('/pc/wacon', {}, 5000, true);
+      W.falla = null;
+    } catch (e) {
+      if (e.status === 401) return;
+      W.datos = null;
+      W.falla = e;
+    }
+  }
+
+  async function abrirWaconEnPc(cuenta, boton, accion = 'abrir') {
+    if (ES_REMOTO || W.abriendo) return;
+    W.abriendo = true;
+    if (boton) boton.disabled = true;
+    if (S.vista === 'pc') pintarAccesoWacon();
+    try {
+      const cuerpo = accion === 'abrir' ? { cuenta } : { cuenta, accion };
+      await postJson('/pc/wacon', cuerpo);
+      if (accion === 'relogin') {
+        avisar('Abriendo terminal para escanear el QR y resincronizar hoy…');
+      } else {
+        avisar(cuenta === 'doof' ? 'Abriendo WhatsApp de Doof en terminal…' : 'Abriendo tu WhatsApp en terminal…');
+      }
+    } catch (e) {
+      avisar(e.status === 404 ? 'Falta reiniciar el puente de DoofApp en la PC.' : ('No pude abrir Wacon: ' + e.message));
+    } finally {
+      W.abriendo = false;
+      if (boton) boton.disabled = false;
+      if (S.vista === 'pc') pintarAccesoWacon();
+    }
+  }
+
+  function textoEstadoCuentaWacon(info) {
+    if (!info) return 'Consultando sesión local…';
+    if (info.estado === 'conectado') return `Sesión conectada en esta PC (puerto ${info.puerto}).`;
+    if (info.estado === 'reconectando') return `Reconectando con WhatsApp… (puerto ${info.puerto}).`;
+    if (info.estado === 'inactivo') return `Sesión vinculada · el demonio arranca solo al abrir (puerto ${info.puerto}).`;
+    return 'Sin sesión vinculada · al abrir podrás escanear el QR en la terminal.';
+  }
+
+  function clasePuntoWacon(info) {
+    if (!info) return '';
+    if (info.estado === 'conectado') return 'bien';
+    if (info.estado === 'inactivo') return 'bien';
+    if (info.estado === 'reconectando') return 'espera';
+    return 'mal';
+  }
+
+  function pintarAccesoWacon() {
+    const caja = $('#pc-wacon');
+    if (!caja) return;
+    if (ES_REMOTO) {
+      caja.hidden = true;
+      return;
+    }
+    caja.hidden = false;
+    caja.textContent = '';
+    caja.append(elemento('h3', 'mini-titulo', 'WhatsApp (Wacon)'));
+
+    const pestanas = elemento('div', 'wacon-pestanas');
+    pestanas.setAttribute('role', 'tablist');
+    pestanas.setAttribute('aria-label', 'Cuenta de WhatsApp');
+    for (const [id, etiqueta] of [['personal', 'Personal'], ['doof', 'Número de Doof']]) {
+      const info = W.datos?.cuentas?.[id] || null;
+      const b = elemento('button', 'wacon-pestana');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(W.cuenta === id));
+      const punto = elemento('i', ('wacon-punto ' + clasePuntoWacon(info)).trim());
+      b.append(punto, elemento('span', '', etiqueta));
+      b.addEventListener('click', () => {
+        W.cuenta = id;
+        guardar(CLAVE_CUENTA_WACON, id === 'doof' ? 'doof' : '');
+        actualizarBotonMenuWacon();
+        pintarAccesoWacon();
+      });
+      pestanas.appendChild(b);
+    }
+    caja.appendChild(pestanas);
+
+    const actual = W.datos?.cuentas?.[W.cuenta] || null;
+    if (W.falla) {
+      caja.appendChild(elemento('p', 'casa-nota', W.falla.status === 404
+        ? 'Falta reiniciar el puente de DoofApp en la PC para activar este botón.'
+        : 'No pude leer el estado local de Wacon: ' + textoDeFalla(W.falla)));
+    } else if (W.datos && !W.datos.disponible) {
+      caja.appendChild(elemento('p', 'casa-nota', 'No encontré Wacon o Node.js instalados en esta PC.'));
+    } else {
+      caja.appendChild(elemento('p', 'casa-nota', textoEstadoCuentaWacon(actual)));
+    }
+
+    const textoBoton = W.abriendo
+      ? 'Abriendo terminal…'
+      : (W.cuenta === 'doof' ? 'Abrir WhatsApp de Doof en terminal' : 'Abrir mi WhatsApp en terminal');
+    const boton = botonCasa(textoBoton, '', (b) => abrirWaconEnPc(W.cuenta, b, 'abrir'));
+    boton.disabled = W.abriendo || (W.datos ? !W.datos.disponible : false);
+    caja.appendChild(boton);
+
+    if (actual?.vinculada && (!W.datos || W.datos.disponible)) {
+      const bRelogin = botonCasa('Resincronizar con el teléfono (QR)', 'discreta', (b) => abrirWaconEnPc(W.cuenta, b, 'relogin'));
+      bRelogin.disabled = W.abriendo;
+      bRelogin.title = 'Renueva la sesión por QR conservando todo el historial de wacon.db';
+      caja.appendChild(bRelogin);
+    }
+  }
+
   // ---------------------------------------------------------------- Charlene
   // Vive en la Raspberry y contesta aunque la PC esté apagada: nada de aquí pasa por el puente, salvo instalar la llave. Lo que dice la Pi se pinta con textContent.
   // Los botones los decide ella: aquí solo se ordenan por tema, y un id que no esté en esta lista cae en el último grupo, así que uno nuevo aparece solo.
@@ -2613,7 +2754,7 @@
   const CLAVE_MODO_MINI = 'mini_doof_modo';
   const CLAVE_MODELO_XBOX = 'mini_doof_modelo_xbox';
   const MODELO_XBOX_DEFECTO = 'auto';
-  const MODELOS_XBOX_VALIDOS = new Set(['auto', 'qwen25-coder-1.5b', 'qwen3-1.7b', 'llama32-3b', 'gemma4-e2b', 'lfm25-1.2b-instruct', 'lfm2-2.6b']);
+  const MODELOS_XBOX_VALIDOS = new Set(['auto', 'lfm25-8b-a1b', 'phi4-mini', 'qwen25-coder-1.5b', 'qwen3-1.7b', 'llama32-3b', 'gemma4-e2b', 'lfm25-1.2b-instruct', 'lfm25-1.2b-thinking', 'lfm2-2.6b']);
   const modeloXboxGuardado = () => {
     const g = leerGuardado(CLAVE_MODELO_XBOX);
     return MODELOS_XBOX_VALIDOS.has(g) ? g : MODELO_XBOX_DEFECTO;
@@ -4827,6 +4968,13 @@
     });
     $('#menu-salir').addEventListener('click', cerrarSesion);
     $('#menu-avisos').addEventListener('click', alternarAvisos);
+    if (!ES_REMOTO && $('#menu-wacon')) {
+      actualizarBotonMenuWacon();
+      $('#menu-wacon').addEventListener('click', () => {
+        cerrarHojas();
+        abrirWaconEnPc(W.cuenta, $('#menu-wacon'));
+      });
+    }
     cablearVisorPdf();
     pintarAvisos();
 

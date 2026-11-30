@@ -24,7 +24,7 @@
   const ESPERA_SEGUNDO_BROKER_MS = 2500;
   const LATIDO_MS = 25000;
   const ESPERA_RESPUESTA_MS = 35000;       // "estado_pc" puede tardar si la Pi tiene que esperar a la PC
-  const ESPERA_CHARLA_MS = 5 * 60 * 1000;  // en la Pi, el modelo puede tardar minutos
+  const ESPERA_CHARLA_MS = 8 * 60 * 1000;  // en la Pi, el modelo puede tardar minutos
   const ALFABETO = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
   const texto = new TextEncoder();

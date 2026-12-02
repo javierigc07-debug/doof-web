@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.11.30-f2e4e6e3d3';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.01-ae6f4365bd';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -2479,7 +2479,12 @@
     }
     if (d.estado === 'sin_determinar') return encabezadoCasa('', 'Todavía no lo sé', 'El Centinela acaba de arrancar y aún no te ha visto. Tarda hasta 5 minutos en decidir que no estás.');
     const desde = d.desde ? `Desde las ${d.desde.hora} · lleva ${d.desde.lleva}` : '';
-    if (d.estado === 'fuera') return encabezadoCasa('mal', 'No estás en casa', desde);
+    if (d.estado === 'fuera') {
+      if (d.fuente === 'esp32') {
+        return encabezadoCasa('', 'No te veo en el cuarto', 'Sin señal Bluetooth en la ESP32. Sin la Raspberry no puedo comprobar si sigues en el Wi-Fi de la casa.');
+      }
+      return encabezadoCasa('mal', 'No estás en casa', desde);
+    }
     return encabezadoCasa('bien', d.estado === 'en_cuarto' ? 'Estás en tu cuarto' : 'Estás en casa', desde);
   }
 
@@ -2501,6 +2506,7 @@
     pares.push(['Señal Bluetooth', d.senal ? `${d.senal.dbm} dBm · ${d.senal.nivel}` : 'sin señal']);
     if (d.wifi_hace) pares.push(['Visto en el Wi-Fi', d.wifi_hace === 'ahora mismo' ? d.wifi_hace : `hace ${d.wifi_hace}`]);
     if (d.estado !== 'sin_determinar' && d.estado !== 'fuera') caja.append(lecturas(pares));
+    if (d.fuente === 'esp32') caja.append(elemento('p', 'casa-nota', 'Leyendo directo de la ESP32 (canal secundario: la Raspberry no responde). Solo Bluetooth, sin Wi-Fi ni historial.'));
     if (!d.sensor) caja.append(elemento('p', 'casa-nota', 'El sensor del cuarto (ESP32) no está respondiendo: sé si estás en casa por el Wi-Fi, pero no si estás en tu cuarto.'));
     if (d.eventos?.length) {
       caja.append(elemento('h3', 'casa-subtitulo', 'Entradas y salidas'));
@@ -4903,12 +4909,6 @@
     $('#token').addEventListener('keydown', (e) => { if (e.key === 'Enter') entrar(); });
 
     $('#entrada').addEventListener('input', ajustarEntrada);
-    $('#entrada').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-        e.preventDefault();
-        enviarTexto($('#entrada').value);
-      }
-    });
 
     $('#buscar').addEventListener('input', (e) => { S.filtroHistorial = e.target.value; pintarHistorial(); });
 

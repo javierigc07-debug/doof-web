@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.06-912c871351';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.06-1424d27a57';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -2260,6 +2260,20 @@
     return null;
   }
 
+  async function abrirEnlaceGitHub(url) {
+    if (!url) return;
+    if (!ES_REMOTO) {
+      try {
+        await api('/pc/abrir-enlace', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) }, 5000);
+        return;
+      } catch (e) {
+        if (e.status === 401) return;
+        // Si el puente aún no se reinició con la ruta nueva, cae a abrir normalmente.
+      }
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
   function partirRepo(repo) {
     const s = String(repo || '');
     const idx = s.indexOf('/');
@@ -2416,7 +2430,10 @@
       enlace.rel = 'noopener noreferrer';
       enlace.setAttribute('aria-label', `Abrir ${it.tag || it.repo} en GitHub`);
       enlace.append(elemento('span', '', 'GitHub'), svgNovedad(ICONO_GH_EXTERNO));
-      enlace.addEventListener('click', (e) => e.stopPropagation());
+      enlace.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!ES_REMOTO) { e.preventDefault(); abrirEnlaceGitHub(href); }
+      });
       acciones.append(enlace);
     }
 
@@ -2522,6 +2539,10 @@
       abrir.setAttribute('aria-label', `Abrir ${f.repo} en GitHub`);
       abrir.title = 'Abrir en GitHub';
       abrir.append(svgNovedad(ICONO_GH_EXTERNO));
+      abrir.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (!ES_REMOTO) { e.preventDefault(); abrirEnlaceGitHub(href); }
+      });
       acciones.append(abrir);
     }
 
@@ -5455,7 +5476,7 @@
       avisar('Hay una versión nueva de la app', 'Actualizar', () => location.reload());
     });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').then((r) => { registro = r; }).catch(() => {});
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => { registro = r; }).catch(() => {});
     });
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && registro) registro.update().catch(() => {});

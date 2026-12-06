@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.01-ae6f4365bd';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.06-912c871351';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -150,7 +150,26 @@
 
   function urlAdjunto(url) {
     if (!url) return null;
-    return url.startsWith('/mente/adjunto/') ? '/api/adjunto/' + url.split('/').pop() : url;
+    if (url.startsWith('/mente/adjunto/')) return '/api/adjunto/' + url.split('/').pop();
+    if (url.startsWith('/mente/archivo/')) return '/api/archivo/' + url.split('/').pop();
+    return url;
+  }
+
+  async function descargarArchivoAdjunto(urlApi, nombre) {
+    try {
+      const r = await fetch(S.base + urlApi, { headers: { 'X-Doof-Token': S.token }, referrerPolicy: 'no-referrer' });
+      if (!r.ok) throw new Error('error ' + r.status);
+      const blobUrl = URL.createObjectURL(await r.blob());
+      const enlace = document.createElement('a');
+      enlace.href = blobUrl;
+      enlace.download = nombre || 'archivo';
+      document.body.appendChild(enlace);
+      enlace.click();
+      enlace.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 30000);
+    } catch (e) {
+      avisar('No pude descargar el archivo: ' + e.message);
+    }
   }
 
   // Un <img> no puede mandar el token en un encabezado: las vistas previas se piden aparte y se muestran como blob.
@@ -908,7 +927,9 @@
     caja.append(acciones);
   }
 
-  const esDeOtraSeccion = (a) => a.tipo === TIPO_APAGAR || a.tipo === TIPO_LLAVE || a.tipo === TIPO_RESPONDER || a.tipo === TIPO_CONTACTAR;
+  const esDeOtraSeccion = (a) => a.tipo === TIPO_APAGAR || a.tipo === TIPO_LLAVE
+    || (a.tipo === TIPO_RESPONDER && a.resumen?.origen !== 'chat')
+    || (a.tipo === TIPO_CONTACTAR && a.resumen?.origen !== 'chat');
 
   // La de apagar vive en la sección PC: en el chat, un botón de apagar junto a lo que se escribe sería un mal toque esperando a pasar.
   function pintarAprobaciones() {
@@ -923,7 +944,12 @@
     S.aprobaciones.filter((a) => a.tipo === TIPO_CONTACTAR).slice(0, 1).forEach((a) => $('#agente-aprobacion').appendChild(tarjetaContactoAgente(a)));
     pintarResponder();
     pintarContactar();
-    delChat.forEach((a) => caja.appendChild(a.tipo === TIPO_PAGO ? tarjetaPago(a) : tarjetaAprobacion(a)));
+    delChat.forEach((a) => caja.appendChild(
+      a.tipo === TIPO_PAGO ? tarjetaPago(a)
+        : a.tipo === TIPO_RESPONDER ? tarjetaRespuestaAgente(a)
+        : a.tipo === TIPO_CONTACTAR ? tarjetaContactoAgente(a)
+        : tarjetaAprobacion(a)
+    ));
     S.aprobaciones.filter((a) => a.tipo === TIPO_APAGAR).slice(0, 1).forEach((a) => cajaPc.appendChild(tarjetaApagado(a)));
     S.aprobaciones.filter((a) => a.tipo === TIPO_LLAVE).slice(0, 1).forEach((a) => cajaPc.appendChild(tarjetaLlave(a)));
     if (escrito && $('#codigo-huella')) $('#codigo-huella').value = escrito;
@@ -2195,7 +2221,62 @@
   // Los textos vienen de GitHub (terceros): siempre con textContent, nunca como HTML.
   const REFRESCO_NOVEDADES_MS = 45000;
   const TIEMPO_ABRIR_NOVEDAD_MS = 70000;       // abrir una por primera vez puede armar su dossier (lecturas de GitHub y una llamada al modelo)
-  const N = { datos: null, falla: null, abriendo: null, agregando: false, quitando: null, temporizadorQuitar: null };
+  const N = {
+    datos: null, falla: null, abriendo: null, agregando: false,
+    quitando: null, temporizadorQuitar: null,
+    tab: 'feed', filtro: 'todas', marcando: new Set(), marcandoTodas: false,
+  };
+
+  function svgNovedad(rutas) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    for (const d of rutas) {
+      if (typeof d === 'string') {
+        const p = document.createElementNS(ns, 'path');
+        p.setAttribute('d', d);
+        svg.appendChild(p);
+      } else {
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('cx', String(d.cx));
+        c.setAttribute('cy', String(d.cy));
+        c.setAttribute('r', String(d.r));
+        svg.appendChild(c);
+      }
+    }
+    return svg;
+  }
+
+  const ICONO_GH_EXTERNO = ['M14 5h5v5', 'M10 14L19 5', 'M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4'];
+  const ICONO_NOV_CHAT = ['M21 12a8.5 8.5 0 0 1-12.5 7.5L4 20.5l1-4.5A8.5 8.5 0 1 1 21 12z'];
+  const ICONO_NOV_CHECK = ['M5 13l4 4L19 7'];
+  const ICONO_NOV_REPO = ['M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5z', 'M4 18.5A2.5 2.5 0 0 1 6.5 16H20'];
+  const ICONO_NOV_ALERTA = [{ cx: 12, cy: 12, r: 9 }, 'M12 8v4', 'M12 16h.01'];
+
+  function urlGitHubSegura(url, repo) {
+    if (typeof url === 'string' && /^https:\/\/github\.com\/[^\s]+$/.test(url.trim())) return url.trim();
+    if (typeof repo === 'string' && /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo.trim())) return 'https://github.com/' + repo.trim();
+    return null;
+  }
+
+  function partirRepo(repo) {
+    const s = String(repo || '');
+    const idx = s.indexOf('/');
+    if (idx <= 0 || idx === s.length - 1) return { dueno: '', nombre: s };
+    return { dueno: s.slice(0, idx + 1), nombre: s.slice(idx + 1) };
+  }
+
+  function cambiarTabNovedades(tab) {
+    N.tab = tab === 'repos' ? 'repos' : 'feed';
+    const vista = $('#vista-novedades');
+    if (vista) vista.dataset.tab = N.tab;
+    document.querySelectorAll('#novedades-tabs .novedades-tab').forEach((b) => {
+      const activo = b.dataset.tab === N.tab;
+      b.classList.toggle('activo', activo);
+      b.setAttribute('aria-selected', activo ? 'true' : 'false');
+    });
+  }
 
   function pintarInsigniaNovedades() {
     const n = N.datos?.no_leidas || 0;
@@ -2204,6 +2285,10 @@
     insignia.textContent = String(n);
     const enLateral = $('#lateral-insignia');
     if (enLateral) { enLateral.hidden = n === 0; enLateral.textContent = String(n); }
+    const enTab = $('#novedades-tab-badge');
+    if (enTab) { enTab.hidden = n === 0; enTab.textContent = String(n); }
+    const tabRepos = $('#novedades-tab-repos');
+    if (tabRepos && N.datos) tabRepos.textContent = String(N.datos.fuentes.length);
   }
 
   async function cargarNoticias() {
@@ -2224,31 +2309,222 @@
     const n = d.no_leidas;
     const vigilo = d.fuentes.length === 1 ? 'Vigilo 1 repo.' : `Vigilo ${d.fuentes.length} repos.`;
     if (!d.items.length) {
-      return encabezadoCasa('', 'Nada por ahora', d.fuentes.length ? 'Te aviso al teléfono cuando salga una versión nueva.' : 'Agrega un repo de GitHub aquí abajo y empiezo a vigilarlo.');
+      return encabezadoCasa('', 'Nada por ahora', d.fuentes.length ? 'Te aviso al teléfono cuando salga una versión nueva.' : 'Agrega un repo de GitHub y empiezo a vigilarlo.');
     }
     return encabezadoCasa(n ? 'bien' : '', n ? (n === 1 ? '1 novedad sin leer' : `${n} novedades sin leer`) : 'Estás al día', vigilo);
   }
 
-  function filaNovedad(it) {
-    const boton = elemento('button', 'novedad-fila' + (it.leida ? '' : ' sin-leer'));
-    boton.type = 'button';
-    boton.disabled = N.abriendo !== null;
-    const titulo = elemento('b', '', it.tag || it.titulo);
-    if (it.prerelease) titulo.append(elemento('em', '', 'pre-release'));
-    boton.append(elemento('small', '', `${it.repo} · ${it.hace}`), titulo);
-    if (it.resumen) boton.append(elemento('p', '', it.resumen));
-    if (N.abriendo === it.id) boton.append(elemento('small', 'novedad-estado', 'Doof está leyendo todo esto…'));
-    else if (it.con_chat) boton.append(elemento('small', 'novedad-estado', 'Seguir la conversación'));
-    boton.addEventListener('click', () => abrirNovedad(it.id));
-    return boton;
+  async function marcarNovedadLeida(id) {
+    if (N.marcando.has(id)) return;
+    N.marcando.add(id);
+    if (S.vista === 'novedades') pintarNovedades();
+    try {
+      await api('/noticias/' + encodeURIComponent(id) + '/leida', { method: 'POST' }, TIEMPO_LUZ_MS);
+      const it = N.datos?.items.find((i) => i.id === id);
+      if (it && !it.leida) {
+        it.leida = true;
+        if (N.datos.no_leidas > 0) N.datos.no_leidas -= 1;
+      }
+      pintarInsigniaNovedades();
+    } catch (e) {
+      if (e.status === 401) return;
+      avisar('No pude marcarla como leída: ' + textoDeFalla(e));
+    } finally {
+      N.marcando.delete(id);
+      if (S.vista === 'novedades') pintarNovedades();
+    }
   }
 
-  function filaFuente(f) {
-    const fila = elemento('div', 'novedades-fuente');
-    const texto = elemento('div');
-    texto.append(elemento('b', '', f.repo));
-    texto.append(f.error ? elemento('small', 'mal', 'No pude revisarlo: ' + f.error)
-      : elemento('small', '', `${f.tag ? 'Última: ' + f.tag + ' · ' : ''}revisado ${f.revisada}`));
+  async function marcarTodasLeidas() {
+    if (N.marcandoTodas || !N.datos) return;
+    const pendientes = N.datos.items.filter((i) => !i.leida);
+    if (!pendientes.length) return;
+    N.marcandoTodas = true;
+    pintarNovedades();
+    try {
+      const resultados = await Promise.allSettled(
+        pendientes.map((it) => api('/noticias/' + encodeURIComponent(it.id) + '/leida', { method: 'POST' }, TIEMPO_LUZ_MS))
+      );
+      let ok = 0;
+      resultados.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+          pendientes[idx].leida = true;
+          ok += 1;
+        }
+      });
+      N.datos.no_leidas = N.datos.items.filter((i) => !i.leida).length;
+      pintarInsigniaNovedades();
+      if (ok > 0) avisar(ok === 1 ? 'Marcada como leída.' : 'Todo marcado como leído.');
+    } finally {
+      N.marcandoTodas = false;
+      if (S.vista === 'novedades') pintarNovedades();
+    }
+  }
+
+  function filaNovedad(it) {
+    const abriendoEsta = N.abriendo === it.id;
+    const ocupada = N.abriendo !== null;
+    const tarjeta = elemento('article', 'novedad-fila' + (it.leida ? '' : ' sin-leer') + (abriendoEsta ? ' abriendo' : ''));
+    tarjeta.dataset.id = it.id;
+
+    // Fila superior: repo + punto sin leer + tiempo
+    const meta = elemento('div', 'novedad-meta');
+    const repoWrap = elemento('span', 'novedad-repo');
+    if (!it.leida) repoWrap.append(elemento('i', 'novedad-punto'));
+    const { dueno, nombre } = partirRepo(it.repo);
+    if (dueno) repoWrap.append(elemento('span', 'novedad-dueno', dueno));
+    repoWrap.append(elemento('span', 'novedad-nombre', nombre));
+    meta.append(repoWrap, elemento('time', 'novedad-hace', it.hace || ''));
+
+    // Titular: versión en píldora monoespaciada + título real (si es distinto) + pre-release
+    const titular = elemento('div', 'novedad-titular');
+    if (it.tag) titular.append(elemento('code', 'novedad-tag', it.tag));
+    const mostrarTitulo = it.titulo && it.titulo.trim() && it.titulo.trim() !== (it.tag || '').trim();
+    if (mostrarTitulo) titular.append(elemento('b', 'novedad-titulo', it.titulo));
+    else if (!it.tag && it.titulo) titular.append(elemento('b', 'novedad-titulo', it.titulo));
+    if (it.prerelease) titular.append(elemento('em', 'novedad-pre', 'pre-release'));
+
+    tarjeta.append(meta, titular);
+    if (it.resumen) tarjeta.append(elemento('p', 'novedad-resumen', it.resumen));
+
+    // Pie de acciones: chat con Doof (primaria) + marcar leída + abrir en GitHub
+    const pie = elemento('div', 'novedad-pie');
+    const btnChat = elemento('button', 'novedad-chat' + (it.con_chat ? ' con-chat' : ''));
+    btnChat.type = 'button';
+    btnChat.disabled = ocupada;
+    btnChat.append(svgNovedad(ICONO_NOV_CHAT), elemento('span', '', abriendoEsta ? 'Doof está leyendo…' : it.con_chat ? 'Seguir la conversación' : 'Hablar con Doof'));
+    btnChat.addEventListener('click', (e) => { e.stopPropagation(); abrirNovedad(it.id); });
+    pie.append(btnChat);
+
+    const acciones = elemento('div', 'novedad-acciones');
+    if (!it.leida) {
+      const btnLeida = elemento('button', 'novedad-icono-btn novedad-marcar');
+      btnLeida.type = 'button';
+      btnLeida.disabled = N.marcando.has(it.id) || N.marcandoTodas;
+      btnLeida.setAttribute('aria-label', 'Marcar como leída');
+      btnLeida.title = 'Marcar como leída';
+      btnLeida.append(svgNovedad(ICONO_NOV_CHECK));
+      btnLeida.addEventListener('click', (e) => { e.stopPropagation(); marcarNovedadLeida(it.id); });
+      acciones.append(btnLeida);
+    }
+
+    const href = urlGitHubSegura(it.url, it.repo);
+    if (href) {
+      const enlace = elemento('a', 'novedad-gh');
+      enlace.href = href;
+      enlace.target = '_blank';
+      enlace.rel = 'noopener noreferrer';
+      enlace.setAttribute('aria-label', `Abrir ${it.tag || it.repo} en GitHub`);
+      enlace.append(elemento('span', '', 'GitHub'), svgNovedad(ICONO_GH_EXTERNO));
+      enlace.addEventListener('click', (e) => e.stopPropagation());
+      acciones.append(enlace);
+    }
+
+    pie.append(acciones);
+    tarjeta.append(pie);
+
+    // Tocar el cuerpo de la tarjeta también abre el chat (sin interferir con enlaces o botones)
+    tarjeta.addEventListener('click', (e) => {
+      if (ocupada || e.target.closest('a, button')) return;
+      abrirNovedad(it.id);
+    });
+    return tarjeta;
+  }
+
+  function pintarFiltrosNovedades(d) {
+    const barra = $('#novedades-filtros');
+    if (!barra) return;
+    barra.textContent = '';
+    if (!d?.items.length) { barra.hidden = true; return; }
+
+    // Conteo por repo y lista única en orden de aparición
+    const porRepo = new Map();
+    for (const it of d.items) {
+      const actual = porRepo.get(it.repo) || { total: 0, sinLeer: 0 };
+      actual.total += 1;
+      if (!it.leida) actual.sinLeer += 1;
+      porRepo.set(it.repo, actual);
+    }
+
+    // Si el filtro seleccionado ya no existe en los repos, volver a 'todas'
+    if (N.filtro !== 'todas' && N.filtro !== 'sin-leer' && !porRepo.has(N.filtro)) N.filtro = 'todas';
+
+    const agregarChip = (valor, etiqueta, extra = {}) => {
+      const b = elemento('button', 'novedades-chip' + (N.filtro === valor ? ' activo' : ''));
+      b.type = 'button';
+      b.dataset.filtro = valor;
+      b.setAttribute('aria-pressed', N.filtro === valor ? 'true' : 'false');
+      if (extra.punto) b.append(elemento('i', 'novedades-chip-punto'));
+      b.append(elemento('span', '', etiqueta));
+      if (extra.cuenta) b.append(elemento('em', '', String(extra.cuenta)));
+      b.addEventListener('click', () => { N.filtro = valor; pintarNovedades(); });
+      barra.append(b);
+    };
+
+    agregarChip('todas', 'Todas', { cuenta: d.items.length });
+    if (d.no_leidas > 0 || N.filtro === 'sin-leer') {
+      agregarChip('sin-leer', 'Sin leer', { cuenta: d.no_leidas || 0 });
+    }
+    if (porRepo.size > 1 || d.fuentes.length > 1) {
+      for (const [repo, info] of porRepo.entries()) {
+        const { nombre } = partirRepo(repo);
+        agregarChip(repo, nombre, { punto: info.sinLeer > 0 });
+      }
+    }
+    barra.hidden = barra.childElementCount <= 1;
+  }
+
+  function filaFuente(f, sinLeerPorRepo, totalPorRepo) {
+    const fila = elemento('div', 'novedades-fuente' + (f.error ? ' con-error' : ''));
+    const icono = elemento('div', 'novedades-fuente-icono ' + (f.error ? 'mal' : 'bien'));
+    icono.append(svgNovedad(f.error ? ICONO_NOV_ALERTA : ICONO_NOV_REPO));
+
+    const texto = elemento('button', 'novedades-fuente-info');
+    texto.type = 'button';
+    const tieneItems = (totalPorRepo.get(f.repo) || 0) > 0;
+    texto.disabled = !tieneItems;
+    if (tieneItems) texto.title = `Ver novedades de ${f.repo}`;
+
+    const lineaRepo = elemento('span', 'novedades-fuente-repo');
+    const nombreCompleto = elemento('span', 'novedades-fuente-nombre');
+    const { dueno, nombre } = partirRepo(f.repo);
+    if (dueno) nombreCompleto.append(elemento('span', 'novedad-dueno', dueno));
+    nombreCompleto.append(elemento('b', '', nombre));
+    lineaRepo.append(nombreCompleto);
+    const sinLeer = sinLeerPorRepo.get(f.repo) || 0;
+    if (sinLeer > 0) lineaRepo.append(elemento('em', 'novedades-fuente-badge', String(sinLeer)));
+    texto.append(lineaRepo);
+
+    if (f.error) {
+      texto.append(elemento('small', 'mal', 'No pude revisarlo: ' + f.error));
+    } else {
+      const sub = elemento('small', 'novedades-fuente-sub');
+      if (f.tag) sub.append(elemento('code', 'novedades-fuente-tag', f.tag));
+      sub.append(elemento('span', '', (f.tag ? ' · ' : '') + 'revisado ' + f.revisada));
+      texto.append(sub);
+    }
+
+    if (tieneItems) {
+      texto.addEventListener('click', () => {
+        N.filtro = f.repo;
+        cambiarTabNovedades('feed');
+        pintarNovedades();
+      });
+    }
+
+    const acciones = elemento('div', 'novedades-fuente-acciones');
+    const href = urlGitHubSegura(null, f.repo);
+    if (href) {
+      const abrir = elemento('a', 'novedades-fuente-gh');
+      abrir.href = href;
+      abrir.target = '_blank';
+      abrir.rel = 'noopener noreferrer';
+      abrir.setAttribute('aria-label', `Abrir ${f.repo} en GitHub`);
+      abrir.title = 'Abrir en GitHub';
+      abrir.append(svgNovedad(ICONO_GH_EXTERNO));
+      acciones.append(abrir);
+    }
+
     const seguro = N.quitando === f.repo;
     const quitar = elemento('button', 'novedades-quitar' + (seguro ? ' seguro' : ''), seguro ? 'Confirmar' : 'Quitar');
     quitar.type = 'button';
@@ -2260,25 +2536,88 @@
       N.temporizadorQuitar = setTimeout(() => { N.quitando = null; if (S.vista === 'novedades') pintarNovedades(); }, 4000);
       pintarNovedades();
     });
-    fila.append(texto, quitar);
+    acciones.append(quitar);
+
+    fila.append(icono, texto, acciones);
     return fila;
   }
 
   function pintarNovedades() {
+    const cab = $('#novedades-cabecera');
+    if (cab) {
+      cab.textContent = '';
+      cab.appendChild(encabezadoNovedades());
+      if (N.datos?.no_leidas > 0) {
+        const btnTodas = elemento('button', 'novedades-marcar-todas');
+        btnTodas.type = 'button';
+        btnTodas.disabled = N.marcandoTodas;
+        btnTodas.append(svgNovedad(ICONO_NOV_CHECK), elemento('span', '', N.marcandoTodas ? 'Marcando…' : 'Marcar todo leído'));
+        btnTodas.addEventListener('click', marcarTodasLeidas);
+        cab.appendChild(btnTodas);
+      }
+    }
+
+    cambiarTabNovedades(N.tab);
+    pintarInsigniaNovedades();
+
+    const d = N.datos;
+    pintarFiltrosNovedades(d);
+
     const caja = $('#novedades-contenido');
     caja.textContent = '';
-    caja.appendChild(encabezadoNovedades());
-    const d = N.datos;
     if (d?.items.length) {
-      const lista = elemento('div', 'novedades-lista');
-      for (const it of d.items) lista.append(filaNovedad(it));
-      caja.append(lista);
+      const filtrados = d.items.filter((it) => {
+        if (N.filtro === 'sin-leer') return !it.leida;
+        if (N.filtro !== 'todas') return it.repo === N.filtro;
+        return true;
+      });
+      if (filtrados.length) {
+        const lista = elemento('div', 'novedades-lista');
+        for (const it of filtrados) lista.append(filaNovedad(it));
+        caja.append(lista);
+      } else {
+        const vacio = elemento('div', 'novedades-vacio');
+        vacio.append(elemento('p', '', N.filtro === 'sin-leer' ? 'No te quedan novedades sin leer.' : 'No hay novedades para este filtro.'));
+        const verTodas = elemento('button', 'novedades-vacio-btn', 'Ver todas');
+        verTodas.type = 'button';
+        verTodas.addEventListener('click', () => { N.filtro = 'todas'; pintarNovedades(); });
+        vacio.append(verTodas);
+        caja.append(vacio);
+      }
+    } else if (d && !d.fuentes.length) {
+      const vacio = elemento('div', 'novedades-vacio');
+      vacio.append(elemento('p', '', 'Todavía no vigilas ningún repo. Agrega uno para recibir aquí sus nuevas versiones.'));
+      const irRepos = elemento('button', 'novedades-vacio-btn', 'Agregar primer repo');
+      irRepos.type = 'button';
+      irRepos.addEventListener('click', () => { cambiarTabNovedades('repos'); $('#novedades-repo')?.focus(); });
+      vacio.append(irRepos);
+      caja.append(vacio);
     }
+
     if (N.datos && N.falla) caja.append(elemento('p', 'casa-nota usdt-error', 'No pude actualizar ahora: ' + textoDeFalla(N.falla)));
+
+    // Panel Repos
+    const cupo = $('#novedades-cupo');
+    if (cupo) cupo.textContent = d ? `${d.fuentes.length} / ${d.limite_fuentes || 15}` : '';
+
+    const sinLeerPorRepo = new Map();
+    const totalPorRepo = new Map();
+    if (d?.items) {
+      for (const it of d.items) {
+        totalPorRepo.set(it.repo, (totalPorRepo.get(it.repo) || 0) + 1);
+        if (!it.leida) sinLeerPorRepo.set(it.repo, (sinLeerPorRepo.get(it.repo) || 0) + 1);
+      }
+    }
+
     const fuentes = $('#novedades-fuentes');
     fuentes.textContent = '';
-    if (d?.fuentes.length) for (const f of d.fuentes) fuentes.append(filaFuente(f));
-    else fuentes.append(elemento('p', 'casa-nota', 'Todavía ninguno. Pega la URL de un repo de GitHub (por ejemplo, el de sus releases) y toca Vigilar. También puedes pedírselo a Doof por el chat.'));
+    if (d?.fuentes.length) {
+      fuentes.classList.remove('vacio');
+      for (const f of d.fuentes) fuentes.append(filaFuente(f, sinLeerPorRepo, totalPorRepo));
+    } else {
+      fuentes.classList.add('vacio');
+      fuentes.append(elemento('p', 'casa-nota', 'Todavía ninguno. Pega la URL de un repo de GitHub y toca Vigilar. También puedes pedírselo a Doof por el chat.'));
+    }
     $('#novedades-agregar').disabled = N.agregando;
     $('#novedades-agregar').textContent = N.agregando ? 'Mirando…' : 'Vigilar';
   }
@@ -3973,6 +4312,7 @@
     const caja = document.createElement('div');
     caja.className = 'adjunto';
     const url = urlAdjunto(a.url);
+    const urlDescarga = urlAdjunto(a.descarga_url);
     const tipo = a.tipo || 'otro';
     const iconoDe = () => {
       const fila = document.createElement('div');
@@ -3985,9 +4325,13 @@
       const nombre = document.createElement('b');
       nombre.textContent = a.nombre || 'archivo';
       const peso = document.createElement('small');
-      peso.textContent = pesoLegible(a.peso);
+      peso.textContent = pesoLegible(a.peso) + (urlDescarga ? ' · toca para descargar' : '');
       datos.append(nombre, peso);
       fila.append(ic, datos);
+      if (urlDescarga) {
+        fila.style.cursor = 'pointer';
+        fila.addEventListener('click', () => descargarArchivoAdjunto(urlDescarga, a.nombre || 'archivo'));
+      }
       return fila;
     };
     if (url) {
@@ -4909,6 +5253,13 @@
     $('#token').addEventListener('keydown', (e) => { if (e.key === 'Enter') entrar(); });
 
     $('#entrada').addEventListener('input', ajustarEntrada);
+    $('#entrada').addEventListener('keydown', (e) => {
+      const esMovil = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !esMovil) {
+        e.preventDefault();
+        enviarTexto($('#entrada').value);
+      }
+    });
 
     $('#buscar').addEventListener('input', (e) => { S.filtroHistorial = e.target.value; pintarHistorial(); });
 
@@ -4960,6 +5311,10 @@
     $('#estado-casa').addEventListener('click', (e) => {
       const destino = e.target.closest('[data-destino]')?.dataset.destino;
       if (destino) irASeccion(destino);
+    });
+    $('#novedades-tabs')?.addEventListener('click', (e) => {
+      const tab = e.target.closest('[data-tab]')?.dataset.tab;
+      if (tab) cambiarTabNovedades(tab);
     });
     $('#novedades-form').addEventListener('submit', (e) => {
       e.preventDefault();

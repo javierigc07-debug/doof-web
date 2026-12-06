@@ -16,8 +16,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="static/iconos/ojo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="static/iconos/icono-192.png">
-  <link rel="stylesheet" href="static/app.css?v=ae6f4365bd">
-  <link rel="stylesheet" href="static/radio.css?v=ae6f4365bd">
+  <link rel="stylesheet" href="static/app.css?v=912c871351">
+  <link rel="stylesheet" href="static/radio.css?v=912c871351">
 </head>
 <body>
 
@@ -245,16 +245,40 @@
       <div id="presencia-contenido" aria-live="polite"></div>
     </section>
 
-    <section id="vista-novedades" class="vista seccion-casa">
-      <div id="novedades-contenido" aria-live="polite"></div>
-      <h3 class="casa-subtitulo">Repos que vigilo</h3>
-      <div id="novedades-fuentes"></div>
-      <form id="novedades-form" class="novedades-form" autocomplete="off">
-        <input id="novedades-repo" type="text" inputmode="url" placeholder="github.com/dueño/repo" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Repo de GitHub a vigilar">
-        <button id="novedades-agregar" class="novedades-agregar" type="submit">Vigilar</button>
-      </form>
-      <p id="novedades-error" class="casa-nota usdt-error" hidden></p>
-      <p class="casa-nota">Doof mira cada 30 minutos si salió una versión nueva y te avisa al teléfono. Al tocar una novedad se abre un chat que parte de ella: ya leyó las notas, los commits y el README, y si preguntas algo más, va a GitHub a buscarlo.</p>
+    <section id="vista-novedades" class="vista seccion-casa" data-tab="feed">
+      <div id="novedades-cabecera" class="novedades-cabecera" aria-live="polite"></div>
+
+      <div id="novedades-tabs" class="novedades-tabs" role="tablist" aria-label="Secciones de Novedades">
+        <button type="button" class="novedades-tab activo" role="tab" aria-selected="true" aria-controls="novedades-panel-feed" data-tab="feed">
+          <span>Feed</span>
+          <em id="novedades-tab-badge" class="novedades-tab-badge" hidden></em>
+        </button>
+        <button type="button" class="novedades-tab" role="tab" aria-selected="false" aria-controls="novedades-panel-repos" data-tab="repos">
+          <span>Repos</span>
+          <em id="novedades-tab-repos" class="novedades-tab-cuenta">0</em>
+        </button>
+      </div>
+
+      <div class="novedades-cuerpo">
+        <div id="novedades-panel-feed" class="novedades-panel" role="tabpanel" data-panel="feed">
+          <div id="novedades-filtros" class="novedades-filtros" role="toolbar" aria-label="Filtrar novedades" hidden></div>
+          <div id="novedades-contenido" aria-live="polite"></div>
+        </div>
+
+        <aside id="novedades-panel-repos" class="novedades-panel" role="tabpanel" data-panel="repos" aria-label="Repos que vigilo">
+          <div class="novedades-repos-cab">
+            <h3 class="novedades-repos-titulo">Repos que vigilo</h3>
+            <span id="novedades-cupo" class="novedades-cupo"></span>
+          </div>
+          <form id="novedades-form" class="novedades-form" autocomplete="off">
+            <input id="novedades-repo" type="text" inputmode="url" placeholder="github.com/dueño/repo" enterkeyhint="go" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Repo de GitHub a vigilar">
+            <button id="novedades-agregar" class="novedades-agregar" type="submit">Vigilar</button>
+          </form>
+          <p id="novedades-error" class="casa-nota usdt-error" hidden></p>
+          <div id="novedades-fuentes" class="novedades-fuentes-lista"></div>
+          <p class="casa-nota novedades-nota">Doof revisa cada repo cada 12 h y te avisa al teléfono si sale una versión nueva. Al abrir una novedad en el chat, ya leyó las notas, commits y README.</p>
+        </aside>
+      </div>
     </section>
 
     <section id="vista-pc" class="vista seccion-casa">
@@ -600,8 +624,8 @@
 <input type="file" id="archivo-galeria" accept="image/*" hidden>
 <input type="file" id="archivo-general" hidden>
 
-<script src="static/mini_doof.js?v=ae6f4365bd" defer></script>
-<script src="static/app.js?v=ae6f4365bd" defer></script>
-<script src="static/radio.js?v=ae6f4365bd" defer></script>
+<script src="static/mini_doof.js?v=912c871351" defer></script>
+<script src="static/app.js?v=912c871351" defer></script>
+<script src="static/radio.js?v=912c871351" defer></script>
 </body>
 </html>

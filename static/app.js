@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.06-1424d27a57';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.08-d31a7a4338';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -2224,7 +2224,7 @@
   const N = {
     datos: null, falla: null, abriendo: null, agregando: false,
     quitando: null, temporizadorQuitar: null,
-    tab: 'feed', filtro: 'todas', marcando: new Set(), marcandoTodas: false,
+    tab: 'feed', filtro: 'todas', marcando: new Set(), marcandoTodas: false, revisando: false,
   };
 
   function svgNovedad(rutas) {
@@ -2251,6 +2251,7 @@
   const ICONO_GH_EXTERNO = ['M14 5h5v5', 'M10 14L19 5', 'M19 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h4'];
   const ICONO_NOV_CHAT = ['M21 12a8.5 8.5 0 0 1-12.5 7.5L4 20.5l1-4.5A8.5 8.5 0 1 1 21 12z'];
   const ICONO_NOV_CHECK = ['M5 13l4 4L19 7'];
+  const ICONO_NOV_REFRESCAR = ['M21 12a9 9 0 1 1-2.64-6.36', 'M21 3v6h-6'];
   const ICONO_NOV_REPO = ['M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5z', 'M4 18.5A2.5 2.5 0 0 1 6.5 16H20'];
   const ICONO_NOV_ALERTA = [{ cx: 12, cy: 12, r: 9 }, 'M12 8v4', 'M12 16h.01'];
 
@@ -2345,6 +2346,26 @@
       avisar('No pude marcarla como leída: ' + textoDeFalla(e));
     } finally {
       N.marcando.delete(id);
+      if (S.vista === 'novedades') pintarNovedades();
+    }
+  }
+
+  async function revisarNoticiasAhora() {
+    if (N.revisando) return;
+    N.revisando = true;
+    if (S.vista === 'novedades') pintarNovedades();
+    try {
+      const r = await api('/noticias/revisar', { method: 'POST' }, TIEMPO_ABRIR_NOVEDAD_MS);
+      if (r?.panel) N.datos = r.panel;
+      N.falla = null;
+      pintarInsigniaNovedades();
+      const n = r?.nuevas || 0;
+      avisar(n > 0 ? (n === 1 ? '1 novedad nueva.' : `${n} novedades nuevas.`) : 'Todo al día, sin novedades nuevas.');
+    } catch (e) {
+      if (e.status === 401) return;
+      avisar('No pude revisar ahora: ' + textoDeFalla(e));
+    } finally {
+      N.revisando = false;
       if (S.vista === 'novedades') pintarNovedades();
     }
   }
@@ -2568,14 +2589,25 @@
     if (cab) {
       cab.textContent = '';
       cab.appendChild(encabezadoNovedades());
+      const accionesCab = elemento('div', 'novedades-cab-acciones');
+      if (N.datos?.fuentes?.length > 0) {
+        const btnRev = elemento('button', 'novedades-revisar' + (N.revisando ? ' girando' : ''));
+        btnRev.type = 'button';
+        btnRev.disabled = N.revisando;
+        btnRev.title = 'Buscar nuevas releases en todos los repos ahora';
+        btnRev.append(svgNovedad(ICONO_NOV_REFRESCAR), elemento('span', '', N.revisando ? 'Revisando…' : 'Actualizar'));
+        btnRev.addEventListener('click', revisarNoticiasAhora);
+        accionesCab.appendChild(btnRev);
+      }
       if (N.datos?.no_leidas > 0) {
         const btnTodas = elemento('button', 'novedades-marcar-todas');
         btnTodas.type = 'button';
         btnTodas.disabled = N.marcandoTodas;
         btnTodas.append(svgNovedad(ICONO_NOV_CHECK), elemento('span', '', N.marcandoTodas ? 'Marcando…' : 'Marcar todo leído'));
         btnTodas.addEventListener('click', marcarTodasLeidas);
-        cab.appendChild(btnTodas);
+        accionesCab.appendChild(btnTodas);
       }
+      if (accionesCab.childElementCount > 0) cab.appendChild(accionesCab);
     }
 
     cambiarTabNovedades(N.tab);

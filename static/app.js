@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.09-79f45bf55e';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.09-8667a362bb';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -1762,14 +1762,37 @@
     if (ultimo < texto.length) padre.append(texto.slice(ultimo));
   }
 
+  function crearBloqueCodigo(lang) {
+    const caja = elemento('div', 'md-codigo-caja');
+    const cab = elemento('div', 'md-codigo-cab');
+    const etiqueta = elemento('span', 'md-codigo-lang', lang || 'código');
+    const pre = elemento('pre', 'md-codigo');
+    const copiar = elemento('button', 'md-codigo-copiar');
+    copiar.type = 'button';
+    copiar.innerHTML = ICONOS.copiar + '<span>Copiar</span>';
+    copiar.title = 'Copiar código';
+    copiar.addEventListener('click', async () => {
+      const ok = await copiarTexto(pre.textContent || '');
+      avisar(ok ? 'Código copiado' : 'No pude copiar');
+      if (ok) {
+        const sp = copiar.querySelector('span');
+        if (sp) { sp.textContent = 'Copiado'; setTimeout(() => { sp.textContent = 'Copiar'; }, 1500); }
+      }
+    });
+    cab.append(etiqueta, copiar);
+    caja.append(cab, pre);
+    return { caja, pre, lineas: [] };
+  }
+
   function renderMarkdown(texto) {
     const raiz = elemento('div', 'md');
     const lineas = String(texto || '').replace(/\r\n?/g, '\n').split('\n');
     let lista = null, parrafo = null, cita = null, codigo = null;
     const cerrar = () => { lista = null; parrafo = null; cita = null; };
     for (const linea of lineas) {
-      if (/^\s*```/.test(linea)) {                       // la fence abre y cierra un bloque de código
-        if (codigo) { raiz.append(codigo.pre); codigo = null; } else { cerrar(); codigo = { pre: elemento('pre', 'md-codigo'), lineas: [] }; }
+      const mFence = /^\s*```([a-zA-Z0-9_+-]*)\s*$/.exec(linea);
+      if (mFence) {                                      // la fence abre y cierra un bloque de código
+        if (codigo) { raiz.append(codigo.caja); codigo = null; } else { cerrar(); codigo = crearBloqueCodigo(mFence[1]); }
         continue;
       }
       if (codigo) { codigo.lineas.push(linea); codigo.pre.textContent = codigo.lineas.join('\n'); continue; }
@@ -1808,7 +1831,7 @@
         mdEnLinea(parrafo, linea.trim());
       }
     }
-    if (codigo) raiz.append(codigo.pre);                 // una fence sin cerrar (el texto se recorta) igual se muestra
+    if (codigo) raiz.append(codigo.caja);                // una fence sin cerrar (el texto se recorta) igual se muestra
     return raiz;
   }
 
@@ -4553,9 +4576,13 @@
     cuerpo.className = 'msg-cuerpo';
     if (m.adjunto) cuerpo.appendChild(nodoAdjunto(m.adjunto));
     if (m.texto) {
-      const t = document.createElement('div');
-      t.textContent = m.texto;
-      cuerpo.appendChild(t);
+      if (/```/.test(m.texto)) {
+        cuerpo.appendChild(renderMarkdown(m.texto));
+      } else {
+        const t = document.createElement('div');
+        t.textContent = m.texto;
+        cuerpo.appendChild(t);
+      }
     }
     if (conBotones && m.botones.length) {
       const fila = document.createElement('div');

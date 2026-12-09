@@ -16,8 +16,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="static/iconos/ojo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="static/iconos/icono-192.png">
-  <link rel="stylesheet" href="static/app.css?v=37738d190b">
-  <link rel="stylesheet" href="static/radio.css?v=37738d190b">
+  <link rel="stylesheet" href="static/app.css?v=6c1e5b210a">
+  <link rel="stylesheet" href="static/radio.css?v=6c1e5b210a">
 </head>
 <body>
 
@@ -298,7 +298,10 @@
           <button type="button" id="mini-modo-xbox" class="mini-modo-btn" aria-pressed="false">Xbox (xllama)</button>
         </div>
         <div id="mini-modelo-barra" class="mini-modelo-barra" hidden>
-          <label for="mini-modelo" class="mini-modelo-etiqueta">Modelo Xbox</label>
+          <button type="button" id="mini-pc-switch" class="mini-pc-chip" role="switch" aria-checked="false" aria-label="Servicio xllama en PC" title="Alternar servicio xllama en PC" hidden>
+            <span class="mini-pc-chip-txt">PC</span>
+            <span class="mini-pc-riel" aria-hidden="true"></span>
+          </button>
           <select id="mini-modelo" class="mini-modelo-select" aria-label="Modelo de xllama en Xbox">
             <option value="auto">Auto · elige por tarea</option>
             <option value="granite42-3b">Granite 4.2 3B · arquitecto (4K ctx)</option>
@@ -310,13 +313,6 @@
         <div id="mini-pendiente" class="mini-pendiente" hidden>
           <span id="mini-pendiente-nombre"></span>
           <button type="button" id="mini-pendiente-quitar" class="icono chico" aria-label="Quitar PDF">✕</button>
-        </div>
-        <div id="mini-pc-barra" class="mini-pc-barra" hidden>
-          <span class="mini-pc-texto">
-            <strong id="mini-pc-etiqueta">xllama desde PC</strong>
-            <small id="mini-pc-sub">Apagado · atiende la Raspberry</small>
-          </span>
-          <button type="button" id="mini-pc-switch" class="interruptor" role="switch" aria-checked="false" aria-label="Activar servicio xllama desde la PC"></button>
         </div>
         <form id="mini-form" class="caja-texto">
           <button id="mini-adjuntar" class="icono-caja" type="button" aria-label="Adjuntar PDF para Xbox" hidden>
@@ -630,8 +626,8 @@
 <input type="file" id="archivo-galeria" accept="image/*" hidden>
 <input type="file" id="archivo-general" hidden>
 
-<script src="static/mini_doof.js?v=37738d190b" defer></script>
-<script src="static/app.js?v=37738d190b" defer></script>
-<script src="static/radio.js?v=37738d190b" defer></script>
+<script src="static/mini_doof.js?v=6c1e5b210a" defer></script>
+<script src="static/app.js?v=6c1e5b210a" defer></script>
+<script src="static/radio.js?v=6c1e5b210a" defer></script>
 </body>
 </html>

@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.09-37738d190b';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.09-6c1e5b210a';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -3243,15 +3243,13 @@
   }
 
   function actualizarUiServicioPc() {
-    const barra = $('#mini-pc-barra');
     const sw = $('#mini-pc-switch');
-    const sub = $('#mini-pc-sub');
-    if (barra && sw && sub) {
+    if (sw) {
       const visible = modoXboxMiniActivo() && !pcCaida() && !!S.token;
-      barra.hidden = !visible;
+      sw.hidden = !visible;
       sw.setAttribute('aria-checked', String(!!mini.servicioPc.activo));
       sw.disabled = !!mini.servicioPc.cargando || !mini.servicioPc.disponible;
-      sub.textContent = textoEstadoServicioPc();
+      sw.title = textoEstadoServicioPc();
     }
     if (S.vista === 'pc') pintarAccesoMini();
   }

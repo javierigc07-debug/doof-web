@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.09-6c1e5b210a';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.09-79f45bf55e';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -3659,12 +3659,15 @@
     if ($('#mini-adjuntar')) $('#mini-adjuntar').hidden = !xboxDisponible;
     if ($('#mini-pendiente')) {
       $('#mini-pendiente').hidden = !mini.pdf;
-      if (mini.pdf) $('#mini-pendiente-nombre').textContent = '📄 ' + mini.pdf.name;
+      if (mini.pdf) {
+        const icono = esImagenMini(mini.pdf) ? '🖼️ ' : '📄 ';
+        $('#mini-pendiente-nombre').textContent = icono + mini.pdf.name;
+      }
     }
     formulario.hidden = !window.MiniDoof.instalada() && !xboxDisponible;
     $('#mini-entrada').maxLength = xboxActivo ? 8000 : MAX_TEXTO_MINI;
     $('#mini-entrada').placeholder = xboxActivo
-      ? (mini.pdf ? 'Instrucción para el PDF (opcional)…' : 'Pide un algoritmo o adjunta un PDF…')
+      ? (mini.pdf ? (esImagenMini(mini.pdf) ? 'Instrucción para la foto (opcional)…' : 'Instrucción para el PDF (opcional)…') : 'Pide un algoritmo o adjunta PDF/foto…')
       : 'Escríbele a Charlene…';
     actualizarEstadoBotonMini();
     if (xboxActivo) {
@@ -3744,8 +3747,29 @@
     return texto;
   }
 
+  function esImagenMini(archivo) {
+    if (!archivo) return false;
+    return (archivo.type || '').startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(archivo.name || '');
+  }
+
+  async function transcribirImagenMini(archivo) {
+    const datos = new FormData();
+    datos.append('archivo', archivo, archivo.name || 'foto.jpg');
+    let d;
+    try {
+      d = await api('/charlene/leer-imagen', { method: 'POST', body: datos }, 90000);
+    } catch (e) {
+      throw new Error(e?.message || 'Para leer fotos necesito la PC encendida (texto y PDF siguen funcionando sin PC).');
+    }
+    const texto = (d?.transcripcion || '').trim();
+    if (!texto) throw new Error('No pude transcribir contenido legible de esa foto.');
+    return texto;
+  }
+
   async function preguntarAXboxMini(texto, archivo) {
-    const titulo = archivo ? (texto ? `📄 ${archivo.name}\n${texto}` : `📄 ${archivo.name}`) : texto;
+    const esFoto = esImagenMini(archivo);
+    const icono = esFoto ? '🖼️' : '📄';
+    const titulo = archivo ? (texto ? `${icono} ${archivo.name}\n${texto}` : `${icono} ${archivo.name}`) : texto;
     if (!mini.chat) usarChatMini({ id: idAlAzar(), titulo: titulo.slice(0, 60), creado: new Date().toISOString(), mensajes: [] });
     const chat = mini.chat;
     const porPi = window.MiniDoof.instalada();
@@ -3761,11 +3785,21 @@
       if (porPi) {
         let promptFinal = texto;
         if (archivo) {
-          respuesta.texto = 'Leyendo el PDF en el teléfono';
+          if (esFoto) {
+            respuesta.texto = 'Leyendo la foto con Doof (PC)…';
+            if (mini.chat === chat) pintarMensajesMini();
+            const textoFoto = await transcribirImagenMini(archivo);
+            const pedido = (texto || 'Resuelve directamente el ejercicio transcrito de la imagen de forma clara, completa y funcional:').trim();
+            promptFinal = `${pedido}\n\n--- TRANSCRIPCIÓN DE IMAGEN (${archivo.name}) ---\n${textoFoto}`;
+          } else {
+            respuesta.texto = 'Leyendo el PDF en el teléfono';
+            if (mini.chat === chat) pintarMensajesMini();
+            const textoPdf = await extraerTextoPdfMini(archivo);
+            const pedido = (texto || 'Resuelve directamente este documento con la solución completa en código funcional (sin repetir el enunciado ni dar rodeos):').trim();
+            promptFinal = `${pedido}\n\n--- CONTENIDO DEL PDF (${archivo.name}) ---\n${textoPdf}`;
+          }
+          respuesta.texto = 'Enviando a Charlene (Xbox)…';
           if (mini.chat === chat) pintarMensajesMini();
-          const textoPdf = await extraerTextoPdfMini(archivo);
-          const pedido = (texto || 'Resuelve directamente este documento con la solución completa en código funcional (sin repetir el enunciado ni dar rodeos):').trim();
-          promptFinal = `${pedido}\n\n--- CONTENIDO DEL PDF (${archivo.name}) ---\n${textoPdf}`;
         }
         esperandoPi = true;
         if (!window.MiniDoof.abierta()) await window.MiniDoof.abrir();
@@ -4094,8 +4128,11 @@
       const archivo = e.target.files?.[0];
       e.target.value = '';
       if (!archivo) return;
-      if (!/\.pdf$/i.test(archivo.name)) { avisar('Solo se aceptan archivos PDF aquí.'); return; }
-      if (archivo.size > MAX_BYTES) { avisar('Ese PDF pasa de 25 MB.'); return; }
+      if (!/\.pdf$/i.test(archivo.name) && !esImagenMini(archivo)) {
+        avisar('Solo se aceptan archivos PDF o fotos aquí.');
+        return;
+      }
+      if (archivo.size > MAX_BYTES) { avisar('Ese archivo pasa de 25 MB.'); return; }
       mini.pdf = archivo;
       mini.modo = 'xbox';
       guardar(CLAVE_MODO_MINI, 'xbox');

@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.08-d31a7a4338';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.09-bc773070d2';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -1418,7 +1418,7 @@
     else if (vista === 'investigador') pintarInvestigador();
     else if (vista === 'mini') abrirMini();
     else if (vista === 'agente-p') abrirAgenteP();
-    else { pintarPc(); pintarAccesoWacon(); pintarAccesoMini(); }
+    else { pintarPc(); pintarAccesoWacon(); pintarAccesoMini(); cargarServicioPcMini(); }
     $('#vista-' + vista).scrollTop = 0;
     refrescarSeccion();
   }
@@ -3152,12 +3152,12 @@
   const CLAVE_MODO_MINI = 'mini_doof_modo';
   const CLAVE_MODELO_XBOX = 'mini_doof_modelo_xbox';
   const MODELO_XBOX_DEFECTO = 'auto';
-  const MODELOS_XBOX_VALIDOS = new Set(['auto', 'lfm25-8b-a1b', 'phi4-mini', 'qwen25-coder-1.5b', 'qwen3-1.7b', 'llama32-3b', 'gemma4-e2b', 'lfm25-1.2b-instruct', 'lfm25-1.2b-thinking', 'lfm2-2.6b']);
+  const MODELOS_XBOX_VALIDOS = new Set(['auto', 'granite42-3b', 'lfm25-8b-a1b', 'phi4-mini', 'qwen25-coder-1.5b', 'qwen3-1.7b', 'llama32-3b', 'gemma4-e2b', 'lfm25-1.2b-instruct', 'lfm25-1.2b-thinking', 'lfm2-2.6b']);
   const modeloXboxGuardado = () => {
     const g = leerGuardado(CLAVE_MODELO_XBOX);
     return MODELOS_XBOX_VALIDOS.has(g) ? g : MODELO_XBOX_DEFECTO;
   };
-  const mini = { chat: null, chats: [], enVuelo: new Set(), menu: menuGuardadoMini(), menuAlDia: false, grupo: 'PC', confirmando: null, conexion: '', sinPc: false, relojAbrir: null, instalandoLocal: null, modo: leerGuardado(CLAVE_MODO_MINI) === 'xbox' ? 'xbox' : 'pi', modeloXbox: modeloXboxGuardado(), pdf: null };
+  const mini = { chat: null, chats: [], enVuelo: new Set(), menu: menuGuardadoMini(), menuAlDia: false, grupo: 'PC', confirmando: null, conexion: '', sinPc: false, relojAbrir: null, instalandoLocal: null, modo: leerGuardado(CLAVE_MODO_MINI) === 'xbox' ? 'xbox' : 'pi', modeloXbox: modeloXboxGuardado(), pdf: null, servicioPc: { activo: false, disponible: true, cargando: false, error: '', cargado: false } };
   const MINI_SE_PERDIO = 'Esta respuesta no llegó: la app se cerró mientras la Raspberry contestaba y ya no la guarda. Pregúntamelo otra vez.';
   const miniOcupado = () => !!mini.chat && mini.chat.mensajes.some((m) => m.esperando);
   const idAlAzar = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
@@ -3233,6 +3233,73 @@
     }
   }
 
+  // ---- servicio Charlene/xllama desde la PC (switcher)
+  function textoEstadoServicioPc() {
+    const s = mini.servicioPc;
+    if (s.cargando) return s.activo ? 'Deteniendo servicio en PC…' : 'Levantando servicio en PC…';
+    if (!s.disponible && s.error) return s.error;
+    if (s.activo) return 'Activo · la PC atiende xllama';
+    return s.cargado ? 'Apagado · atiende la Raspberry' : 'Comprobando servicio en PC…';
+  }
+
+  function actualizarUiServicioPc() {
+    const barra = $('#mini-pc-barra');
+    const sw = $('#mini-pc-switch');
+    const sub = $('#mini-pc-sub');
+    if (barra && sw && sub) {
+      const visible = modoXboxMiniActivo() && !pcCaida() && !!S.token;
+      barra.hidden = !visible;
+      sw.setAttribute('aria-checked', String(!!mini.servicioPc.activo));
+      sw.disabled = !!mini.servicioPc.cargando || !mini.servicioPc.disponible;
+      sub.textContent = textoEstadoServicioPc();
+    }
+    if (S.vista === 'pc') pintarAccesoMini();
+  }
+
+  async function cargarServicioPcMini() {
+    if (pcCaida() || !S.token) return;
+    try {
+      const d = await api('/pc/charlene-pc');
+      mini.servicioPc = {
+        activo: !!d.activo,
+        disponible: d.disponible !== false,
+        cargando: false,
+        error: d.error || '',
+        cargado: true,
+      };
+    } catch (e) {
+      mini.servicioPc.cargado = true;
+      mini.servicioPc.cargando = false;
+      if (e.status === 404) {
+        mini.servicioPc.disponible = false;
+        mini.servicioPc.error = 'Falta reiniciar DoofApp en la PC.';
+      }
+    }
+    actualizarUiServicioPc();
+  }
+
+  async function alternarServicioPcMini() {
+    if (mini.servicioPc.cargando || pcCaida()) return;
+    const objetivo = !mini.servicioPc.activo;
+    mini.servicioPc.cargando = true;
+    actualizarUiServicioPc();
+    try {
+      const d = await postJson('/pc/charlene-pc', { activo: objetivo });
+      mini.servicioPc = {
+        activo: !!d.activo,
+        disponible: d.disponible !== false,
+        cargando: false,
+        error: d.error || '',
+        cargado: true,
+      };
+      avisar(d.activo ? 'Servicio xllama en PC activado.' : 'Servicio xllama en PC detenido.');
+    } catch (e) {
+      mini.servicioPc.cargando = false;
+      avisar(e.status === 404 ? 'Falta reiniciar DoofApp en la PC.' : ('No pude cambiar el servicio: ' + e.message));
+    }
+    actualizarUiServicioPc();
+  }
+
   // ---- en la sección PC: solo el acceso
   function pintarAccesoMini() {
     const caja = $('#pc-mini-doof');
@@ -3251,6 +3318,20 @@
     } else {
       caja.append(elemento('p', 'casa-nota', 'Contesta y puede encender la PC aunque esté apagada. Instala su llave ahora: con la PC apagada ya no se puede.'));
       if (!pedida) caja.append(botonCasa('Instalar la llave', '', pedirLlaveMini));
+    }
+    if (!pcCaida() && S.token) {
+      const fila = elemento('div', 'charlene-pc-switch');
+      const info = elemento('span', 'mini-pc-texto');
+      info.append(elemento('strong', '', 'Servicio xllama en PC'), elemento('small', '', textoEstadoServicioPc()));
+      const sw = elemento('button', 'interruptor');
+      sw.type = 'button';
+      sw.setAttribute('role', 'switch');
+      sw.setAttribute('aria-checked', String(!!mini.servicioPc.activo));
+      sw.setAttribute('aria-label', 'Activar servicio xllama desde la PC');
+      sw.disabled = !!mini.servicioPc.cargando || !mini.servicioPc.disponible;
+      sw.addEventListener('click', alternarServicioPcMini);
+      fila.append(info, sw);
+      caja.append(fila);
     }
   }
 
@@ -3278,6 +3359,7 @@
       return;
     }
     if (!mini.menuAlDia) cargarMenuMini();
+    cargarServicioPcMini();
   }
 
   function ponerConexionMini(estado) {
@@ -3575,6 +3657,7 @@
       $('#mini-modelo-barra').hidden = !xboxActivo;
       if ($('#mini-modelo')) $('#mini-modelo').value = mini.modeloXbox;
     }
+    actualizarUiServicioPc();
     if ($('#mini-adjuntar')) $('#mini-adjuntar').hidden = !xboxDisponible;
     if ($('#mini-pendiente')) {
       $('#mini-pendiente').hidden = !mini.pdf;
@@ -4030,6 +4113,7 @@
       mini.modeloXbox = MODELOS_XBOX_VALIDOS.has(elegido) ? elegido : MODELO_XBOX_DEFECTO;
       guardar(CLAVE_MODELO_XBOX, mini.modeloXbox);
     });
+    $('#mini-pc-switch')?.addEventListener('click', alternarServicioPcMini);
     $('#banda-mini').addEventListener('click', () => irASeccion('mini'));
     $('#btn-chats-mini').addEventListener('click', () => abrirHoja('hoja-historial-mini'));
     $('#btn-nuevo-mini').addEventListener('click', nuevoChatMini);

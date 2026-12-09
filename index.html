@@ -16,8 +16,8 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="static/iconos/ojo.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="static/iconos/icono-192.png">
-  <link rel="stylesheet" href="static/app.css?v=d31a7a4338">
-  <link rel="stylesheet" href="static/radio.css?v=d31a7a4338">
+  <link rel="stylesheet" href="static/app.css?v=bc773070d2">
+  <link rel="stylesheet" href="static/radio.css?v=bc773070d2">
 </head>
 <body>
 
@@ -301,6 +301,7 @@
           <label for="mini-modelo" class="mini-modelo-etiqueta">Modelo Xbox</label>
           <select id="mini-modelo" class="mini-modelo-select" aria-label="Modelo de xllama en Xbox">
             <option value="auto">Auto · elige por tarea</option>
+            <option value="granite42-3b">Granite 4.2 3B · arquitecto (4K ctx)</option>
             <option value="lfm25-8b-a1b">LFM 2.5 8B-A1B · razonamiento (8K ctx)</option>
             <option value="phi4-mini">Phi-4 Mini 3.8B · PDF/código (4K ctx)</option>
             <option value="qwen3-1.7b">Qwen3 1.7B · razonamiento ligero</option>
@@ -311,6 +312,13 @@
         <div id="mini-pendiente" class="mini-pendiente" hidden>
           <span id="mini-pendiente-nombre"></span>
           <button type="button" id="mini-pendiente-quitar" class="icono chico" aria-label="Quitar PDF">✕</button>
+        </div>
+        <div id="mini-pc-barra" class="mini-pc-barra" hidden>
+          <span class="mini-pc-texto">
+            <strong id="mini-pc-etiqueta">xllama desde PC</strong>
+            <small id="mini-pc-sub">Apagado · atiende la Raspberry</small>
+          </span>
+          <button type="button" id="mini-pc-switch" class="interruptor" role="switch" aria-checked="false" aria-label="Activar servicio xllama desde la PC"></button>
         </div>
         <form id="mini-form" class="caja-texto">
           <button id="mini-adjuntar" class="icono-caja" type="button" aria-label="Adjuntar PDF para Xbox" hidden>
@@ -624,8 +632,8 @@
 <input type="file" id="archivo-galeria" accept="image/*" hidden>
 <input type="file" id="archivo-general" hidden>
 
-<script src="static/mini_doof.js?v=d31a7a4338" defer></script>
-<script src="static/app.js?v=d31a7a4338" defer></script>
-<script src="static/radio.js?v=d31a7a4338" defer></script>
+<script src="static/mini_doof.js?v=bc773070d2" defer></script>
+<script src="static/app.js?v=bc773070d2" defer></script>
+<script src="static/radio.js?v=bc773070d2" defer></script>
 </body>
 </html>

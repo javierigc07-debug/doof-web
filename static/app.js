@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.09-bc773070d2';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.09-37738d190b';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -3152,7 +3152,7 @@
   const CLAVE_MODO_MINI = 'mini_doof_modo';
   const CLAVE_MODELO_XBOX = 'mini_doof_modelo_xbox';
   const MODELO_XBOX_DEFECTO = 'auto';
-  const MODELOS_XBOX_VALIDOS = new Set(['auto', 'granite42-3b', 'lfm25-8b-a1b', 'phi4-mini', 'qwen25-coder-1.5b', 'qwen3-1.7b', 'llama32-3b', 'gemma4-e2b', 'lfm25-1.2b-instruct', 'lfm25-1.2b-thinking', 'lfm2-2.6b']);
+  const MODELOS_XBOX_VALIDOS = new Set(['auto', 'granite42-3b', 'qwen25-coder-1.5b', 'qwen3-1.7b', 'gemma4-e2b']);
   const modeloXboxGuardado = () => {
     const g = leerGuardado(CLAVE_MODELO_XBOX);
     return MODELOS_XBOX_VALIDOS.has(g) ? g : MODELO_XBOX_DEFECTO;

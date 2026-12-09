@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.09-8667a362bb';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.09-ad386df203';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -136,7 +136,7 @@
   function limpiarHtml(t) {
     return String(t || '')
       .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<[^>]+>/g, '')
+      .replace(/<\/?(?:b|i|u|s|em|strong|code|pre|a|span|div|p|blockquote|tg-spoiler|h[1-6]|ul|ol|li|hr)(?:\s+[^>]*)?>/gi, '')
       .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
       .replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, '&');
   }

@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.10-c5a45ed8c9';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.10-ee62cf8e2e';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -1949,6 +1949,26 @@
         svg.appendChild(defs);
       }
 
+      const usadas = [];
+      const ubicarEtiqueta = (a, b) => {
+        const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len, ny = dx / len;
+        const candidatos = [
+          [0.5, 0], [0.36, 0], [0.64, 0], [0.5, 14], [0.5, -14], [0.28, 0], [0.72, 0],
+        ];
+        for (const [t, off] of candidatos) {
+          const x = a.x + dx * t + nx * off;
+          const y = a.y + dy * t + ny * off;
+          if (!usadas.some((p) => Math.abs(p.x - x) < 30 && Math.abs(p.y - y) < 18)) {
+            usadas.push({ x, y });
+            return { x, y };
+          }
+        }
+        const x = (a.x + b.x) / 2, y = (a.y + b.y) / 2;
+        usadas.push({ x, y });
+        return { x, y };
+      };
+
       D.aristas.forEach(([u, v, w]) => {
         const a = pos[u], b = pos[v], k = key(u, v);
         const isP = pE.has(k), isT = verArbol && tE.has(k);
@@ -1958,7 +1978,7 @@
         ln.setAttribute('class', 'grafo-edge' + (isP ? ' path' : isT ? ' tree' : ''));
         if (D.dirigido) ln.setAttribute('marker-end', 'url(#' + uid + '-arr' + (isP ? 2 : isT ? 1 : 0) + ')');
         svg.appendChild(ln);
-        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        const { x: mx, y: my } = ubicarEtiqueta(a, b);
         const tw = String(w).length * 7 + 10;
         const rc = document.createElementNS(ns, 'rect');
         rc.setAttribute('x', mx - tw / 2); rc.setAttribute('y', my - 8);
@@ -2056,10 +2076,13 @@ if(D.dirigido){const defs=document.createElementNS(ns,'defs');['#3a4458','#58a6f
 const m=document.createElementNS(ns,'marker');m.setAttribute('id','arr'+idx);m.setAttribute('viewBox','0 0 10 10');m.setAttribute('refX','22');m.setAttribute('refY','5');
 m.setAttribute('markerWidth','6');m.setAttribute('markerHeight','6');m.setAttribute('orient','auto-start-reverse');
 const p=document.createElementNS(ns,'path');p.setAttribute('d','M 0 1 L 10 5 L 0 9 z');p.setAttribute('fill',col);m.appendChild(p);defs.appendChild(m);});svg.appendChild(defs);}
+const usadas=[];function ub(a,b){const dx=b.x-a.x,dy=b.y-a.y,l=Math.hypot(dx,dy)||1,nx=-dy/l,ny=dx/l;
+for(const[t,o]of[[.5,0],[.36,0],[.64,0],[.5,14],[.5,-14],[.28,0],[.72,0]]){const x=a.x+dx*t+nx*o,y=a.y+dy*t+ny*o;
+if(!usadas.some(p=>Math.abs(p.x-x)<30&&Math.abs(p.y-y)<18)){usadas.push({x,y});return{x,y};}}const r={x:(a.x+b.x)/2,y:(a.y+b.y)/2};usadas.push(r);return r;}
 D.aristas.forEach(([u,v,w])=>{const a=pos[u],b=pos[v],k=key(u,v),isP=pE.has(k),isT=verArbol&&tE.has(k);
 const ln=document.createElementNS(ns,'line');ln.setAttribute('x1',a.x);ln.setAttribute('y1',a.y);ln.setAttribute('x2',b.x);ln.setAttribute('y2',b.y);
 ln.setAttribute('class','edge'+(isP?' path':isT?' tree':''));if(D.dirigido)ln.setAttribute('marker-end','url(#arr'+(isP?2:isT?1:0)+')');svg.appendChild(ln);
-const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,rc=document.createElementNS(ns,'rect');const tw=String(w).length*7+10;
+const{x:mx,y:my}=ub(a,b),rc=document.createElementNS(ns,'rect');const tw=String(w).length*7+10;
 rc.setAttribute('x',mx-tw/2);rc.setAttribute('y',my-8);rc.setAttribute('width',tw);rc.setAttribute('height',16);rc.setAttribute('rx',4);rc.setAttribute('class','wb');svg.appendChild(rc);
 const tx=document.createElementNS(ns,'text');tx.setAttribute('x',mx);tx.setAttribute('y',my);tx.setAttribute('class','wt'+(isP?' path':''));tx.textContent=w;svg.appendChild(tx);});
 D.nodos.forEach(id=>{const p=pos[id],g=document.createElementNS(ns,'g');g.setAttribute('class','node'+(id===o?' start':pN.has(id)?' path':''));

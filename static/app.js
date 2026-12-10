@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.10-a0883523d5';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.10-1bcec1598c';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -1754,18 +1754,20 @@
 
   function formatearLatex(expr) {
     let s = String(expr || '').trim();
+    s = s.replace(/\\\{/g, '\uE000').replace(/\\\}/g, '\uE001');
     s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]*)\}/g, '$1');
     s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)');
     s = s.replace(/\\sqrt\{([^{}]+)\}/g, '√($1)');
     s = s.replace(/\\([a-zA-Z]+)/g, (_, cmd) => (cmd in LATEX_SIMBOLOS ? LATEX_SIMBOLOS[cmd] : cmd));
     s = s.replace(/[{}]/g, '');
+    s = s.replace(/\uE000/g, '{').replace(/\uE001/g, '}');
     return s.replace(/\s{2,}/g, ' ').trim();
   }
 
   // Lo que escribe un agente viene en Markdown (títulos, listas, citas, **negritas**, `código`, $fórmulas$, [archivo](file://...) y [enlaces](https://...)).
   // Se pinta con nodos DOM y textContent, nunca con innerHTML: el texto sale de una sesión con permisos sobre la PC y no debe poder inyectar HTML.
-  function mdEnLinea(padre, texto) {
-    const re = /(\[[^\]\n]+\]\((?:https?:\/\/|file:\/\/\/)[^)\s]+\)|\*\*[^*\n]+\*\*|`[^`\n]+`|\$(?!\s)(?:[^$\n]*?(?:\\[a-zA-Z]+|[=+\-*/^_<>])[^$\n]*?|\\[a-zA-Z]+)(?<!\s)\$|\*[^*\s][^*\n]*\*)/g;
+  function mdEnLinea(padre, texto, nivel = 0) {
+    const re = /(\[[^\]\n]+\]\((?:https?:\/\/|file:\/\/\/)[^)\s]+\)|\*\*[^*\n]+\*\*|`[^`\n]+`|\$(?!\s)(?:(?:[a-zA-Z\\{(][^$\n]*?)|(?:[0-9][^$\n]*?(?:\\[a-zA-Z]+|[=+\-*/^_<>])[^$\n]*?))(?<!\s)\$|\*[^*\s][^*\n]*\*)/g;
     let ultimo = 0, m;
     while ((m = re.exec(texto))) {
       if (m.index > ultimo) padre.append(texto.slice(ultimo, m.index));
@@ -1783,18 +1785,119 @@
           a.rel = 'noopener noreferrer';
           padre.append(a);
         }
-      } else if (t.startsWith('**')) padre.append(elemento('strong', '', t.slice(2, -2)));
-      else if (t.startsWith('`')) padre.append(elemento('code', '', t.slice(1, -1)));
+      } else if (t.startsWith('**')) {
+        const st = elemento('strong', '');
+        if (nivel < 2) mdEnLinea(st, t.slice(2, -2), nivel + 1);
+        else st.textContent = t.slice(2, -2);
+        padre.append(st);
+      } else if (t.startsWith('`')) padre.append(elemento('code', '', t.slice(1, -1)));
       else if (t.startsWith('$') && t.endsWith('$')) padre.append(elemento('span', 'md-math', formatearLatex(t.slice(1, -1))));
-      else padre.append(elemento('em', '', t.slice(1, -1)));
+      else {
+        const em = elemento('em', '');
+        if (nivel < 2) mdEnLinea(em, t.slice(1, -1), nivel + 1);
+        else em.textContent = t.slice(1, -1);
+        padre.append(em);
+      }
       ultimo = m.index + t.length;
     }
     if (ultimo < texto.length) padre.append(texto.slice(ultimo));
   }
 
+  // Genera un visor HTML+SVG interactivo de grafos y Dijkstra a partir de un bloque ```grafo JSON.
+  function construirHtmlGrafo(textoJson) {
+    let data;
+    try { data = JSON.parse(String(textoJson || '').trim()); } catch { return null; }
+    if (!data || typeof data !== 'object') return null;
+    const rawAristas = Array.isArray(data.aristas || data.edges) ? (data.aristas || data.edges) : [];
+    const aristas = [];
+    const setNodos = new Set(Array.isArray(data.nodos || data.nodes) ? (data.nodos || data.nodes).map(String) : []);
+    for (const a of rawAristas) {
+      let u, v, w = 1;
+      if (Array.isArray(a) && a.length >= 2) {
+        u = String(a[0]); v = String(a[1]);
+        if (a.length >= 3 && !isNaN(Number(a[2]))) w = Number(a[2]);
+      } else if (a && typeof a === 'object') {
+        u = String(a.origen ?? a.from ?? a.u ?? '');
+        v = String(a.destino ?? a.to ?? a.v ?? '');
+        const p = a.peso ?? a.weight ?? a.costo ?? a.w;
+        if (p !== undefined && !isNaN(Number(p))) w = Number(p);
+      }
+      if (u && v) { setNodos.add(u); setNodos.add(v); aristas.push([u, v, w]); }
+    }
+    const nodos = [...setNodos];
+    if (!nodos.length) return null;
+    const payload = JSON.stringify({
+      titulo: String(data.titulo || data.title || 'Grafo & Árbol de Dijkstra'),
+      dirigido: Boolean(data.dirigido ?? data.directed ?? false),
+      origen: data.origen && setNodos.has(String(data.origen)) ? String(data.origen) : nodos[0],
+      destino: data.destino && setNodos.has(String(data.destino)) ? String(data.destino) : nodos[nodos.length - 1],
+      nodos,
+      aristas,
+    }).replace(/<\/script>/gi, '<\\/script>');
+    return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+:root{--bg:#0f1117;--card:#161b22;--b:#2a3140;--tx:#e6edf3;--mu:#8b949e;--ac:#58a6ff;--ok:#3fb950}
+*{box-sizing:border-box}body{margin:0;padding:12px;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif}
+.wrap{display:grid;gap:10px}.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;background:var(--card);border:1px solid var(--b);border-radius:10px;padding:9px 12px}
+.ttl{font-weight:700;font-size:14px}.sub{color:var(--mu);font-size:11.5px}.ctrl{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+select,button{background:#0d1117;color:var(--tx);border:1px solid var(--b);border-radius:7px;padding:4px 8px;font:inherit;cursor:pointer}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:10px}@media(max-width:620px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--b);border-radius:10px;padding:10px}svg{width:100%;height:auto;display:block}
+.edge{stroke:#3a4458;stroke-width:2.3}.edge.tree{stroke:rgba(88,166,255,.55);stroke-width:2.8;stroke-dasharray:5 4}.edge.path{stroke:var(--ok);stroke-width:4.2;stroke-dasharray:none}
+.wb{fill:#0f1117;stroke:#2a3140;stroke-width:1}.wt{fill:#c9d1d9;font-size:10.5px;font-weight:600;text-anchor:middle;dominant-baseline:central}.wt.path{fill:var(--ok)}
+.node circle{fill:#1c2433;stroke:#55627a;stroke-width:2.3;cursor:pointer}.node.path circle{fill:#122b1d;stroke:var(--ok);stroke-width:3.2}.node.start circle{fill:#132844;stroke:var(--ac);stroke-width:3.2}
+.node text{fill:var(--tx);font-weight:700;font-size:12px;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.badge{display:inline-block;padding:3px 8px;border-radius:999px;font-size:11.5px;font-weight:600;background:rgba(63,185,80,.15);color:var(--ok);border:1px solid rgba(63,185,80,.35)}
+.ruta{margin:8px 0;padding:8px 10px;border-radius:7px;background:#0d1117;border:1px solid var(--b);font-family:ui-monospace,Consolas,monospace;font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:12px}th,td{padding:5px 7px;border-bottom:1px solid var(--b);text-align:left}th{color:var(--mu)}tr.act td{color:var(--ok);font-weight:600}
+</style></head><body><div class="wrap"><div class="top"><div><div class="ttl" id="ttl"></div><div class="sub" id="sub"></div></div>
+<div class="ctrl"><label>Origen <select id="o"></select></label><label>Destino <select id="d"></select></label><button id="tb" type="button">Árbol</button></div></div>
+<div class="grid"><div class="panel"><svg id="g" viewBox="0 0 420 300"></svg></div>
+<div class="panel"><span class="badge" id="cb">—</span><div class="ruta" id="rt">—</div><table><thead><tr><th>Nodo</th><th>Dist.</th><th>Previo</th></tr></thead><tbody id="tbdy"></tbody></table></div></div></div>
+<script>
+const D=${payload};
+document.getElementById('ttl').textContent=D.titulo;
+document.getElementById('sub').textContent=(D.dirigido?'Grafo dirigido':'Grafo no dirigido')+' · '+D.nodos.length+' nodos · '+D.aristas.length+' aristas · clic en un nodo = destino';
+const pos={};const cx=210,cy=150,rx=148,ry=108;
+D.nodos.forEach((n,i)=>{const a=-Math.PI/2+(2*Math.PI*i)/Math.max(1,D.nodos.length);pos[n]={x:cx+rx*Math.cos(a),y:cy+ry*Math.sin(a)};});
+const adj={};D.nodos.forEach(n=>adj[n]=[]);
+D.aristas.forEach(([u,v,w])=>{adj[u].push([v,w]);if(!D.dirigido)adj[v].push([u,w]);});
+function dijkstra(s){const dist={},prev={},vis=new Set();D.nodos.forEach(n=>{dist[n]=Infinity;prev[n]=null;});dist[s]=0;
+while(vis.size<D.nodos.length){let u=null;for(const n of D.nodos)if(!vis.has(n)&&(u===null||dist[n]<dist[u]))u=n;
+if(u===null||dist[u]===Infinity)break;vis.add(u);for(const[v,w]of adj[u])if(dist[u]+w<dist[v]){dist[v]=dist[u]+w;prev[v]=u;}}return{dist,prev};}
+const sO=document.getElementById('o'),sD=document.getElementById('d'),bT=document.getElementById('tb');
+D.nodos.forEach(n=>{sO.add(new Option(n,n));sD.add(new Option(n,n));});sO.value=D.origen;sD.value=D.destino;let verArbol=true;
+const key=(a,b)=>D.dirigido?a+'->'+b:(a<b?a+'-'+b:b+'-'+a);
+function render(){const o=sO.value,d=sD.value,{dist,prev}=dijkstra(o);const cam=[];for(let c=d;c!==null;c=prev[c])cam.unshift(c);
+const ok=cam[0]===o&&dist[d]!==Infinity;const pE=new Set(),pN=new Set(ok?cam:[]),tE=new Set();
+if(ok)for(let i=0;i<cam.length-1;i++)pE.add(key(cam[i],cam[i+1]));
+for(const[n,p]of Object.entries(prev))if(p)tE.add(key(p,n));
+const svg=document.getElementById('g'),ns='http://www.w3.org/2000/svg';svg.innerHTML='';
+if(D.dirigido){const defs=document.createElementNS(ns,'defs');['#3a4458','#58a6ff','#3fb950'].forEach((col,idx)=>{
+const m=document.createElementNS(ns,'marker');m.setAttribute('id','arr'+idx);m.setAttribute('viewBox','0 0 10 10');m.setAttribute('refX','22');m.setAttribute('refY','5');
+m.setAttribute('markerWidth','6');m.setAttribute('markerHeight','6');m.setAttribute('orient','auto-start-reverse');
+const p=document.createElementNS(ns,'path');p.setAttribute('d','M 0 1 L 10 5 L 0 9 z');p.setAttribute('fill',col);m.appendChild(p);defs.appendChild(m);});svg.appendChild(defs);}
+D.aristas.forEach(([u,v,w])=>{const a=pos[u],b=pos[v],k=key(u,v),isP=pE.has(k),isT=verArbol&&tE.has(k);
+const ln=document.createElementNS(ns,'line');ln.setAttribute('x1',a.x);ln.setAttribute('y1',a.y);ln.setAttribute('x2',b.x);ln.setAttribute('y2',b.y);
+ln.setAttribute('class','edge'+(isP?' path':isT?' tree':''));if(D.dirigido)ln.setAttribute('marker-end','url(#arr'+(isP?2:isT?1:0)+')');svg.appendChild(ln);
+const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,rc=document.createElementNS(ns,'rect');const tw=String(w).length*7+10;
+rc.setAttribute('x',mx-tw/2);rc.setAttribute('y',my-8);rc.setAttribute('width',tw);rc.setAttribute('height',16);rc.setAttribute('rx',4);rc.setAttribute('class','wb');svg.appendChild(rc);
+const tx=document.createElementNS(ns,'text');tx.setAttribute('x',mx);tx.setAttribute('y',my);tx.setAttribute('class','wt'+(isP?' path':''));tx.textContent=w;svg.appendChild(tx);});
+D.nodos.forEach(id=>{const p=pos[id],g=document.createElementNS(ns,'g');g.setAttribute('class','node'+(id===o?' start':pN.has(id)?' path':''));
+g.addEventListener('click',()=>{sD.value=id;render();});const c=document.createElementNS(ns,'circle');c.setAttribute('cx',p.x);c.setAttribute('cy',p.y);c.setAttribute('r',18);
+const t=document.createElementNS(ns,'text');t.setAttribute('x',p.x);t.setAttribute('y',p.y);t.textContent=id;g.append(c,t);svg.appendChild(g);});
+document.getElementById('cb').textContent=ok?'Costo mínimo ('+o+' → '+d+'): '+dist[d]:'Sin camino de '+o+' a '+d;
+document.getElementById('rt').textContent=ok?'Ruta: '+cam.join(' → '):'No alcanzable';
+const tb=document.getElementById('tbdy');tb.innerHTML='';D.nodos.forEach(n=>{const tr=document.createElement('tr');if(pN.has(n))tr.className='act';
+tr.innerHTML='<td>'+n+'</td><td>'+(dist[n]===Infinity?'∞':dist[n])+'</td><td>'+(prev[n]||'—')+'</td>';tb.appendChild(tr);});
+bT.textContent=verArbol?'Ocultar árbol':'Mostrar árbol';}
+sO.onchange=render;sD.onchange=render;bT.onclick=()=>{verArbol=!verArbol;render();};render();
+</script></body></html>`;
+  }
+
   function crearBloqueCodigo(lang) {
     const langNorm = String(lang || '').trim().toLowerCase();
-    const esHtml = langNorm === 'html' || langNorm === 'htm' || langNorm === 'svg';
+    const esGrafo = langNorm === 'grafo' || langNorm === 'graph';
+    const esHtml = langNorm === 'html' || langNorm === 'htm' || langNorm === 'svg' || esGrafo;
     const caja = elemento('div', 'md-codigo-caja');
     const cab = elemento('div', 'md-codigo-cab');
     const etiqueta = elemento('span', 'md-codigo-lang', langNorm || 'código');
@@ -1805,6 +1908,7 @@
 
     const construirDoc = () => {
       const src = pre.textContent || '';
+      if (esGrafo) return construirHtmlGrafo(src);
       if (langNorm === 'svg' && !/<html[\s>]/i.test(src)) {
         return `<!doctype html><html><body style="margin:0;padding:12px;background:#0f1117;color:#e6edf3;display:flex;justify-content:center;align-items:center;min-height:100vh;box-sizing:border-box;">${src}</body></html>`;
       }
@@ -1812,17 +1916,18 @@
     };
 
     let btnToggle = null;
+    let btnAbrir = null;
     if (esHtml) {
       iframe = document.createElement('iframe');
       iframe.className = 'md-html-preview';
       iframe.setAttribute('sandbox', 'allow-scripts');
       iframe.setAttribute('referrerpolicy', 'no-referrer');
-      iframe.title = 'Vista previa HTML';
+      iframe.title = esGrafo ? 'Visor interactivo de grafo' : 'Vista previa HTML';
 
       btnToggle = elemento('button', 'md-codigo-copiar md-codigo-toggle');
       btnToggle.type = 'button';
       btnToggle.textContent = 'Código';
-      btnToggle.title = 'Alternar entre vista previa y código HTML';
+      btnToggle.title = 'Alternar entre vista previa y código';
       btnToggle.addEventListener('click', () => {
         viendoPreview = !viendoPreview;
         iframe.hidden = !viendoPreview;
@@ -1830,12 +1935,14 @@
         btnToggle.textContent = viendoPreview ? 'Código' : 'Vista previa';
       });
 
-      const btnAbrir = elemento('button', 'md-codigo-copiar');
+      btnAbrir = elemento('button', 'md-codigo-copiar');
       btnAbrir.type = 'button';
       btnAbrir.textContent = 'Abrir';
       btnAbrir.title = 'Abrir vista previa en una pestaña nueva';
       btnAbrir.addEventListener('click', () => {
-        const blob = new Blob([construirDoc()], { type: 'text/html;charset=utf-8' });
+        const doc = construirDoc();
+        if (!doc) return;
+        const blob = new Blob([doc], { type: 'text/html;charset=utf-8' });
         const url = URL.createObjectURL(blob);
         window.open(url, '_blank', 'noopener,noreferrer');
         setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -1863,7 +1970,15 @@
 
     const finalizar = () => {
       if (!iframe) return;
-      iframe.srcdoc = construirDoc();
+      const doc = construirDoc();
+      if (!doc) {
+        iframe.hidden = true;
+        pre.hidden = false;
+        if (btnToggle) btnToggle.hidden = true;
+        if (btnAbrir) btnAbrir.hidden = true;
+        return;
+      }
+      iframe.srcdoc = doc;
       viendoPreview = true;
       iframe.hidden = false;
       pre.hidden = true;

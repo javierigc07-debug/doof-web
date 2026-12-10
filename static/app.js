@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.09-ad386df203';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.10-0c89aae50a';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -1733,10 +1733,36 @@
     guardarCache();
   }
 
-  // Lo que escribe un agente viene en Markdown (títulos, listas, citas, **negritas**, `código`, [archivo](file://...) y [enlaces](https://...)).
+  // Convierte comandos LaTeX comunes ($...$, \rightarrow, \infty, \in, etc.) a símbolos Unicode limpios.
+  const LATEX_SIMBOLOS = {
+    rightarrow: '→', to: '→', leftarrow: '←', leftrightarrow: '↔',
+    Rightarrow: '⇒', Leftarrow: '⇐', Leftrightarrow: '⇔', mapsto: '↦',
+    infty: '∞', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠',
+    approx: '≈', equiv: '≡', pm: '±', times: '×', cdot: '·', div: '÷',
+    in: '∈', notin: '∉', subset: '⊂', subseteq: '⊆', supset: '⊃', supseteq: '⊇',
+    cup: '∪', cap: '∩', emptyset: '∅', varnothing: '∅',
+    forall: '∀', exists: '∃', land: '∧', wedge: '∧', lor: '∨', vee: '∨', neg: '¬', lnot: '¬',
+    sum: '∑', prod: '∏', int: '∫', partial: '∂', nabla: '∇',
+    alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', theta: 'θ',
+    lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', tau: 'τ', phi: 'φ', omega: 'ω',
+    Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', Theta: 'Θ', Lambda: 'Λ', Pi: 'Π',
+    dots: '…', ldots: '…', cdots: '⋯',
+  };
+
+  function formatearLatex(expr) {
+    let s = String(expr || '').trim();
+    s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]*)\}/g, '$1');
+    s = s.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '($1)/($2)');
+    s = s.replace(/\\sqrt\{([^{}]+)\}/g, '√($1)');
+    s = s.replace(/\\([a-zA-Z]+)/g, (_, cmd) => (cmd in LATEX_SIMBOLOS ? LATEX_SIMBOLOS[cmd] : cmd));
+    s = s.replace(/[{}]/g, '');
+    return s.replace(/\s{2,}/g, ' ').trim();
+  }
+
+  // Lo que escribe un agente viene en Markdown (títulos, listas, citas, **negritas**, `código`, $fórmulas$, [archivo](file://...) y [enlaces](https://...)).
   // Se pinta con nodos DOM y textContent, nunca con innerHTML: el texto sale de una sesión con permisos sobre la PC y no debe poder inyectar HTML.
   function mdEnLinea(padre, texto) {
-    const re = /(\[[^\]\n]+\]\((?:https?:\/\/|file:\/\/\/)[^)\s]+\)|\*\*[^*\n]+\*\*|`[^`\n]+`|\*[^*\s][^*\n]*\*)/g;
+    const re = /(\[[^\]\n]+\]\((?:https?:\/\/|file:\/\/\/)[^)\s]+\)|\*\*[^*\n]+\*\*|`[^`\n]+`|\$(?!\s)(?:[^$\n]*?(?:\\[a-zA-Z]+|[=+\-*/^_<>])[^$\n]*?|\\[a-zA-Z]+)(?<!\s)\$|\*[^*\s][^*\n]*\*)/g;
     let ultimo = 0, m;
     while ((m = re.exec(texto))) {
       if (m.index > ultimo) padre.append(texto.slice(ultimo, m.index));
@@ -1756,6 +1782,7 @@
         }
       } else if (t.startsWith('**')) padre.append(elemento('strong', '', t.slice(2, -2)));
       else if (t.startsWith('`')) padre.append(elemento('code', '', t.slice(1, -1)));
+      else if (t.startsWith('$') && t.endsWith('$')) padre.append(elemento('span', 'md-math', formatearLatex(t.slice(1, -1))));
       else padre.append(elemento('em', '', t.slice(1, -1)));
       ultimo = m.index + t.length;
     }
@@ -1817,7 +1844,12 @@
         cita = null;
         const ordenada = /\d/.test(m[1]);
         if (!lista || lista.ordenada !== ordenada) {
-          lista = { ordenada, el: elemento(ordenada ? 'ol' : 'ul', 'md-lista') };
+          const elLista = elemento(ordenada ? 'ol' : 'ul', 'md-lista');
+          if (ordenada) {
+            const inicio = parseInt(m[1], 10);
+            if (inicio > 1) elLista.start = inicio;
+          }
+          lista = { ordenada, el: elLista };
           raiz.append(lista.el);
         }
         const li = elemento('li', '');

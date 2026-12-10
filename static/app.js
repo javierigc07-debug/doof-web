@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.10-1bcec1598c';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.10-9f4dc9164d';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -1806,8 +1806,9 @@
   // Genera un visor HTML+SVG interactivo de grafos y Dijkstra a partir de un bloque ```grafo JSON.
   function construirHtmlGrafo(textoJson) {
     let data;
-    try { data = JSON.parse(String(textoJson || '').trim()); } catch { return null; }
-    if (!data || typeof data !== 'object') return null;
+    const limpio = String(textoJson || '').trim().replace(/,\s*([}\]])/g, '$1');
+    try { data = JSON.parse(limpio); } catch { return null; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
     const rawAristas = Array.isArray(data.aristas || data.edges) ? (data.aristas || data.edges) : [];
     const aristas = [];
     const setNodos = new Set(Array.isArray(data.nodos || data.nodes) ? (data.nodos || data.nodes).map(String) : []);
@@ -1825,7 +1826,7 @@
       if (u && v) { setNodos.add(u); setNodos.add(v); aristas.push([u, v, w]); }
     }
     const nodos = [...setNodos];
-    if (!nodos.length) return null;
+    if (!nodos.length || !aristas.length) return null;
     const payload = JSON.stringify({
       titulo: String(data.titulo || data.title || 'Grafo & Árbol de Dijkstra'),
       dirigido: Boolean(data.dirigido ?? data.directed ?? false),
@@ -1896,7 +1897,7 @@ sO.onchange=render;sD.onchange=render;bT.onclick=()=>{verArbol=!verArbol;render(
 
   function crearBloqueCodigo(lang) {
     const langNorm = String(lang || '').trim().toLowerCase();
-    const esGrafo = langNorm === 'grafo' || langNorm === 'graph';
+    const esGrafo = langNorm === 'grafo' || langNorm === 'graph' || langNorm === 'json';
     const esHtml = langNorm === 'html' || langNorm === 'htm' || langNorm === 'svg' || esGrafo;
     const caja = elemento('div', 'md-codigo-caja');
     const cab = elemento('div', 'md-codigo-cab');
@@ -4785,13 +4786,7 @@ sO.onchange=render;sD.onchange=render;bT.onclick=()=>{verArbol=!verArbol;render(
     cuerpo.className = 'msg-cuerpo';
     if (m.adjunto) cuerpo.appendChild(nodoAdjunto(m.adjunto));
     if (m.texto) {
-      if (/```/.test(m.texto)) {
-        cuerpo.appendChild(renderMarkdown(m.texto));
-      } else {
-        const t = document.createElement('div');
-        t.textContent = m.texto;
-        cuerpo.appendChild(t);
-      }
+      cuerpo.appendChild(renderMarkdown(m.texto));
     }
     if (conBotones && m.botones.length) {
       const fila = document.createElement('div');

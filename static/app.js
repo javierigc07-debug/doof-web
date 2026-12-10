@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.10-48e627213a';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.10-c5a45ed8c9';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -1803,8 +1803,7 @@
     if (ultimo < texto.length) padre.append(texto.slice(ultimo));
   }
 
-  // Genera un visor HTML+SVG interactivo de grafos y Dijkstra a partir de un bloque ```grafo JSON.
-  function construirHtmlGrafo(textoJson) {
+  function parsearDatosGrafo(textoJson) {
     let data;
     const limpio = String(textoJson || '').trim().replace(/,\s*([}\]])/g, '$1');
     try { data = JSON.parse(limpio); } catch { return null; }
@@ -1827,14 +1826,194 @@
     }
     const nodos = [...setNodos];
     if (!nodos.length || !aristas.length) return null;
-    const payload = JSON.stringify({
+    return {
       titulo: String(data.titulo || data.title || 'Grafo & Árbol de Dijkstra'),
       dirigido: Boolean(data.dirigido ?? data.directed ?? false),
       origen: data.origen && setNodos.has(String(data.origen)) ? String(data.origen) : nodos[0],
       destino: data.destino && setNodos.has(String(data.destino)) ? String(data.destino) : nodos[nodos.length - 1],
       nodos,
       aristas,
-    }).replace(/<\/script>/gi, '<\\/script>');
+    };
+  }
+
+  // Visor nativo DOM+SVG interactivo de grafos y Dijkstra (cumple CSP estricta script-src 'self', sin inline script).
+  function crearVisorGrafoDom(D) {
+    const wrap = elemento('div', 'grafo-wrap');
+    const top = elemento('div', 'grafo-top');
+    const info = elemento('div', '');
+    info.append(
+      elemento('div', 'grafo-ttl', D.titulo),
+      elemento('div', 'grafo-sub', (D.dirigido ? 'Grafo dirigido' : 'Grafo no dirigido') + ' · ' + D.nodos.length + ' nodos · ' + D.aristas.length + ' aristas · clic en un nodo = destino'),
+    );
+    const ctrl = elemento('div', 'grafo-ctrl');
+    const lblO = elemento('label', '', 'Origen ');
+    const sO = document.createElement('select');
+    const lblD = elemento('label', '', 'Destino ');
+    const sD = document.createElement('select');
+    const bT = elemento('button', '');
+    bT.type = 'button';
+    for (const n of D.nodos) {
+      sO.add(new Option(n, n));
+      sD.add(new Option(n, n));
+    }
+    sO.value = D.origen;
+    sD.value = D.destino;
+    lblO.append(sO);
+    lblD.append(sD);
+    ctrl.append(lblO, lblD, bT);
+    top.append(info, ctrl);
+
+    const grid = elemento('div', 'grafo-grid');
+    const panelSvg = elemento('div', 'grafo-panel');
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('class', 'grafo-svg');
+    svg.setAttribute('viewBox', '0 0 420 300');
+    panelSvg.append(svg);
+
+    const panelInfo = elemento('div', 'grafo-panel');
+    const badge = elemento('span', 'grafo-badge', '—');
+    const rutaEl = elemento('div', 'grafo-ruta', '—');
+    const tabla = elemento('table', 'grafo-tabla');
+    const thead = document.createElement('thead');
+    const trH = document.createElement('tr');
+    for (const h of ['Nodo', 'Dist.', 'Previo']) trH.append(elemento('th', '', h));
+    thead.append(trH);
+    const tbody = document.createElement('tbody');
+    tabla.append(thead, tbody);
+    panelInfo.append(badge, rutaEl, tabla);
+    grid.append(panelSvg, panelInfo);
+    wrap.append(top, grid);
+
+    const pos = {};
+    const cx = 210, cy = 150, rx = 148, ry = 108;
+    D.nodos.forEach((n, i) => {
+      const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, D.nodos.length);
+      pos[n] = { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) };
+    });
+    const adj = {};
+    D.nodos.forEach((n) => { adj[n] = []; });
+    D.aristas.forEach(([u, v, w]) => {
+      adj[u].push([v, w]);
+      if (!D.dirigido) adj[v].push([u, w]);
+    });
+
+    const dijkstra = (s) => {
+      const dist = {}, prev = {}, vis = new Set();
+      D.nodos.forEach((n) => { dist[n] = Infinity; prev[n] = null; });
+      dist[s] = 0;
+      while (vis.size < D.nodos.length) {
+        let u = null;
+        for (const n of D.nodos) if (!vis.has(n) && (u === null || dist[n] < dist[u])) u = n;
+        if (u === null || dist[u] === Infinity) break;
+        vis.add(u);
+        for (const [v, w] of adj[u]) {
+          if (dist[u] + w < dist[v]) { dist[v] = dist[u] + w; prev[v] = u; }
+        }
+      }
+      return { dist, prev };
+    };
+
+    const key = (a, b) => (D.dirigido ? a + '->' + b : (a < b ? a + '-' + b : b + '-' + a));
+    const uid = 'g' + Math.random().toString(36).slice(2, 8);
+    let verArbol = true;
+
+    const render = () => {
+      const o = sO.value, d = sD.value;
+      const { dist, prev } = dijkstra(o);
+      const cam = [];
+      for (let c = d; c !== null; c = prev[c]) cam.unshift(c);
+      const ok = cam[0] === o && dist[d] !== Infinity;
+      const pE = new Set(), pN = new Set(ok ? cam : []), tE = new Set();
+      if (ok) for (let i = 0; i < cam.length - 1; i++) pE.add(key(cam[i], cam[i + 1]));
+      for (const [n, p] of Object.entries(prev)) if (p) tE.add(key(p, n));
+
+      svg.replaceChildren();
+      if (D.dirigido) {
+        const defs = document.createElementNS(ns, 'defs');
+        ['#3a4458', '#58a6ff', '#3fb950'].forEach((col, idx) => {
+          const mk = document.createElementNS(ns, 'marker');
+          mk.setAttribute('id', uid + '-arr' + idx);
+          mk.setAttribute('viewBox', '0 0 10 10');
+          mk.setAttribute('refX', '22');
+          mk.setAttribute('refY', '5');
+          mk.setAttribute('markerWidth', '6');
+          mk.setAttribute('markerHeight', '6');
+          mk.setAttribute('orient', 'auto-start-reverse');
+          const p = document.createElementNS(ns, 'path');
+          p.setAttribute('d', 'M 0 1 L 10 5 L 0 9 z');
+          p.setAttribute('fill', col);
+          mk.appendChild(p);
+          defs.appendChild(mk);
+        });
+        svg.appendChild(defs);
+      }
+
+      D.aristas.forEach(([u, v, w]) => {
+        const a = pos[u], b = pos[v], k = key(u, v);
+        const isP = pE.has(k), isT = verArbol && tE.has(k);
+        const ln = document.createElementNS(ns, 'line');
+        ln.setAttribute('x1', a.x); ln.setAttribute('y1', a.y);
+        ln.setAttribute('x2', b.x); ln.setAttribute('y2', b.y);
+        ln.setAttribute('class', 'grafo-edge' + (isP ? ' path' : isT ? ' tree' : ''));
+        if (D.dirigido) ln.setAttribute('marker-end', 'url(#' + uid + '-arr' + (isP ? 2 : isT ? 1 : 0) + ')');
+        svg.appendChild(ln);
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        const tw = String(w).length * 7 + 10;
+        const rc = document.createElementNS(ns, 'rect');
+        rc.setAttribute('x', mx - tw / 2); rc.setAttribute('y', my - 8);
+        rc.setAttribute('width', tw); rc.setAttribute('height', 16);
+        rc.setAttribute('rx', 4); rc.setAttribute('class', 'grafo-wb');
+        svg.appendChild(rc);
+        const tx = document.createElementNS(ns, 'text');
+        tx.setAttribute('x', mx); tx.setAttribute('y', my);
+        tx.setAttribute('class', 'grafo-wt' + (isP ? ' path' : ''));
+        tx.textContent = String(w);
+        svg.appendChild(tx);
+      });
+
+      D.nodos.forEach((id) => {
+        const p = pos[id];
+        const g = document.createElementNS(ns, 'g');
+        g.setAttribute('class', 'grafo-node' + (id === o ? ' start' : pN.has(id) ? ' path' : ''));
+        g.addEventListener('click', () => { sD.value = id; render(); });
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('cx', p.x); c.setAttribute('cy', p.y); c.setAttribute('r', 18);
+        const t = document.createElementNS(ns, 'text');
+        t.setAttribute('x', p.x); t.setAttribute('y', p.y);
+        t.textContent = id;
+        g.append(c, t);
+        svg.appendChild(g);
+      });
+
+      badge.textContent = ok ? 'Costo mínimo (' + o + ' → ' + d + '): ' + dist[d] : 'Sin camino de ' + o + ' a ' + d;
+      rutaEl.textContent = ok ? 'Ruta: ' + cam.join(' → ') : 'No alcanzable';
+      tbody.replaceChildren();
+      D.nodos.forEach((n) => {
+        const tr = document.createElement('tr');
+        if (pN.has(n)) tr.className = 'act';
+        tr.append(
+          elemento('td', '', n),
+          elemento('td', '', dist[n] === Infinity ? '∞' : String(dist[n])),
+          elemento('td', '', prev[n] || '—'),
+        );
+        tbody.appendChild(tr);
+      });
+      bT.textContent = verArbol ? 'Ocultar árbol' : 'Mostrar árbol';
+    };
+
+    sO.addEventListener('change', render);
+    sD.addEventListener('change', render);
+    bT.addEventListener('click', () => { verArbol = !verArbol; render(); });
+    render();
+    return wrap;
+  }
+
+  // Genera un documento HTML autocontenido (para el botón "Abrir" en pestaña nueva) a partir de un bloque ```grafo JSON.
+  function construirHtmlGrafo(textoJson) {
+    const parsed = parsearDatosGrafo(textoJson);
+    if (!parsed) return null;
+    const payload = JSON.stringify(parsed).replace(/<\/script>/gi, '<\\/script>');
     return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{--bg:#0f1117;--card:#161b22;--b:#2a3140;--tx:#e6edf3;--mu:#8b949e;--ac:#58a6ff;--ok:#3fb950}
 *{box-sizing:border-box}body{margin:0;padding:12px;background:var(--bg);color:var(--tx);font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif}
@@ -1904,7 +2083,7 @@ sO.onchange=render;sD.onchange=render;bT.onclick=()=>{verArbol=!verArbol;render(
     const etiqueta = elemento('span', 'md-codigo-lang', langNorm || 'código');
     const acciones = elemento('div', 'md-codigo-acciones');
     const pre = elemento('pre', 'md-codigo');
-    let iframe = null;
+    let vistaEl = null;
     let viendoPreview = false;
 
     const construirDoc = () => {
@@ -1919,19 +2098,23 @@ sO.onchange=render;sD.onchange=render;bT.onclick=()=>{verArbol=!verArbol;render(
     let btnToggle = null;
     let btnAbrir = null;
     if (esHtml) {
-      iframe = document.createElement('iframe');
-      iframe.className = 'md-html-preview';
-      iframe.setAttribute('sandbox', 'allow-scripts');
-      iframe.setAttribute('referrerpolicy', 'no-referrer');
-      iframe.title = esGrafo ? 'Visor interactivo de grafo' : 'Vista previa HTML';
+      if (!esGrafo) {
+        const iframe = document.createElement('iframe');
+        iframe.className = 'md-html-preview';
+        iframe.setAttribute('sandbox', 'allow-scripts');
+        iframe.setAttribute('referrerpolicy', 'no-referrer');
+        iframe.title = 'Vista previa HTML';
+        vistaEl = iframe;
+      }
 
       btnToggle = elemento('button', 'md-codigo-copiar md-codigo-toggle');
       btnToggle.type = 'button';
       btnToggle.textContent = 'Código';
       btnToggle.title = 'Alternar entre vista previa y código';
       btnToggle.addEventListener('click', () => {
+        if (!vistaEl) return;
         viendoPreview = !viendoPreview;
-        iframe.hidden = !viendoPreview;
+        vistaEl.hidden = !viendoPreview;
         pre.hidden = viendoPreview;
         btnToggle.textContent = viendoPreview ? 'Código' : 'Vista previa';
       });
@@ -1967,21 +2150,38 @@ sO.onchange=render;sD.onchange=render;bT.onclick=()=>{verArbol=!verArbol;render(
     acciones.append(copiar);
     cab.append(etiqueta, acciones);
     caja.append(cab, pre);
-    if (iframe) caja.append(iframe);
+    if (vistaEl) caja.append(vistaEl);
 
     const finalizar = () => {
-      if (!iframe) return;
+      if (!esHtml) return;
+      if (esGrafo) {
+        const datos = parsearDatosGrafo(pre.textContent || '');
+        if (!datos) {
+          pre.hidden = false;
+          if (btnToggle) btnToggle.hidden = true;
+          if (btnAbrir) btnAbrir.hidden = true;
+          return;
+        }
+        vistaEl = crearVisorGrafoDom(datos);
+        caja.append(vistaEl);
+        viendoPreview = true;
+        vistaEl.hidden = false;
+        pre.hidden = true;
+        if (btnToggle) btnToggle.textContent = 'Código';
+        return;
+      }
+      if (!vistaEl) return;
       const doc = construirDoc();
       if (!doc) {
-        iframe.hidden = true;
+        vistaEl.hidden = true;
         pre.hidden = false;
         if (btnToggle) btnToggle.hidden = true;
         if (btnAbrir) btnAbrir.hidden = true;
         return;
       }
-      iframe.srcdoc = doc;
+      vistaEl.srcdoc = doc;
       viendoPreview = true;
-      iframe.hidden = false;
+      vistaEl.hidden = false;
       pre.hidden = true;
       if (btnToggle) btnToggle.textContent = 'Código';
     };

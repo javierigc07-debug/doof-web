@@ -1317,10 +1317,14 @@ body[data-vista="luz"] #compositor, body[data-vista="pc"] #compositor, body[data
 .md-codigo-caja { margin: 10px 0 0; border: 1px solid var(--borde-suave); border-radius: var(--r-s); background: var(--fondo-hondo); overflow: hidden; }
 .md-codigo-cab { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--borde-suave); background: rgba(255,255,255,.03); }
 .md-codigo-lang { font: 600 11.5px/1 ui-monospace, 'Cascadia Code', Consolas, monospace; color: var(--muted); text-transform: lowercase; }
+.md-codigo-acciones { display: inline-flex; align-items: center; gap: 6px; }
 .md-codigo-copiar { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--borde-suave); border-radius: 6px; background: transparent; color: var(--texto-2); font: 500 11.5px/1 inherit; cursor: pointer; }
 .md-codigo-copiar:hover { color: var(--texto); border-color: var(--borde-fuerte); background: rgba(255,255,255,.06); }
+.md-codigo-toggle { color: var(--acento, #6ea8fe); border-color: rgba(110,168,254,.35); }
 .md-codigo-copiar svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.9; }
 .md-codigo { margin: 0; padding: 11px 13px; overflow-x: auto; font: 12.5px/1.5 ui-monospace, 'Cascadia Code', Consolas, monospace; background: transparent; border: 0; border-radius: 0; white-space: pre; }
+.md-html-preview { display: block; width: 100%; height: 420px; min-height: 240px; border: 0; background: #0f1117; resize: vertical; }
+.md-math { font-family: 'Cambria Math', 'STIX Two Math', Georgia, serif; padding: 0 2px; color: var(--texto); }
 .agente-mas { font-size: 13.5px; }
 .agente-mas summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 .agente-mas .agente-resultado { margin-top: 8px; }

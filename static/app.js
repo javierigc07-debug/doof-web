@@ -56,7 +56,7 @@
   };
 
   const NOMBRE = 'Javier';
-  const VERSION = '2026.12.10-0c89aae50a';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
+  const VERSION = '2026.12.10-a0883523d5';       // al publicar (publicar_web.py) queda 'AAAA.MM.DD-<id>': se ve al pie del menú, para saber qué versión corre de verdad en el teléfono
   const MAX_MENSAJES = 200;
   const MAX_BYTES = 25 * 1024 * 1024;
   const ES_REMOTO = location.hostname.endsWith('.github.io');
@@ -134,11 +134,14 @@
 
   // ---------------------------------------------------------------- utilidades
   function limpiarHtml(t) {
-    return String(t || '')
+    const limpiarSegmento = (s) => s
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<\/?(?:b|i|u|s|em|strong|code|pre|a|span|div|p|blockquote|tg-spoiler|h[1-6]|ul|ol|li|hr)(?:\s+[^>]*)?>/gi, '')
       .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
       .replace(/&#x27;|&#39;/g, "'").replace(/&amp;/g, '&');
+    // Preservar intacto el contenido dentro de bloques ```...``` (por ejemplo ```html)
+    const partes = String(t || '').split(/(```[\s\S]*?(?:```|$))/g);
+    return partes.map((p, i) => (i % 2 === 1 ? p : limpiarSegmento(p))).join('');
   }
 
   const normalizar = (t) => limpiarHtml(t).replace(/\s+/g, ' ').trim().toLowerCase();
@@ -1790,10 +1793,57 @@
   }
 
   function crearBloqueCodigo(lang) {
+    const langNorm = String(lang || '').trim().toLowerCase();
+    const esHtml = langNorm === 'html' || langNorm === 'htm' || langNorm === 'svg';
     const caja = elemento('div', 'md-codigo-caja');
     const cab = elemento('div', 'md-codigo-cab');
-    const etiqueta = elemento('span', 'md-codigo-lang', lang || 'código');
+    const etiqueta = elemento('span', 'md-codigo-lang', langNorm || 'código');
+    const acciones = elemento('div', 'md-codigo-acciones');
     const pre = elemento('pre', 'md-codigo');
+    let iframe = null;
+    let viendoPreview = false;
+
+    const construirDoc = () => {
+      const src = pre.textContent || '';
+      if (langNorm === 'svg' && !/<html[\s>]/i.test(src)) {
+        return `<!doctype html><html><body style="margin:0;padding:12px;background:#0f1117;color:#e6edf3;display:flex;justify-content:center;align-items:center;min-height:100vh;box-sizing:border-box;">${src}</body></html>`;
+      }
+      return src;
+    };
+
+    let btnToggle = null;
+    if (esHtml) {
+      iframe = document.createElement('iframe');
+      iframe.className = 'md-html-preview';
+      iframe.setAttribute('sandbox', 'allow-scripts');
+      iframe.setAttribute('referrerpolicy', 'no-referrer');
+      iframe.title = 'Vista previa HTML';
+
+      btnToggle = elemento('button', 'md-codigo-copiar md-codigo-toggle');
+      btnToggle.type = 'button';
+      btnToggle.textContent = 'Código';
+      btnToggle.title = 'Alternar entre vista previa y código HTML';
+      btnToggle.addEventListener('click', () => {
+        viendoPreview = !viendoPreview;
+        iframe.hidden = !viendoPreview;
+        pre.hidden = viendoPreview;
+        btnToggle.textContent = viendoPreview ? 'Código' : 'Vista previa';
+      });
+
+      const btnAbrir = elemento('button', 'md-codigo-copiar');
+      btnAbrir.type = 'button';
+      btnAbrir.textContent = 'Abrir';
+      btnAbrir.title = 'Abrir vista previa en una pestaña nueva';
+      btnAbrir.addEventListener('click', () => {
+        const blob = new Blob([construirDoc()], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        window.open(url, '_blank', 'noopener,noreferrer');
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      });
+
+      acciones.append(btnToggle, btnAbrir);
+    }
+
     const copiar = elemento('button', 'md-codigo-copiar');
     copiar.type = 'button';
     copiar.innerHTML = ICONOS.copiar + '<span>Copiar</span>';
@@ -1806,9 +1856,21 @@
         if (sp) { sp.textContent = 'Copiado'; setTimeout(() => { sp.textContent = 'Copiar'; }, 1500); }
       }
     });
-    cab.append(etiqueta, copiar);
+    acciones.append(copiar);
+    cab.append(etiqueta, acciones);
     caja.append(cab, pre);
-    return { caja, pre, lineas: [] };
+    if (iframe) caja.append(iframe);
+
+    const finalizar = () => {
+      if (!iframe) return;
+      iframe.srcdoc = construirDoc();
+      viendoPreview = true;
+      iframe.hidden = false;
+      pre.hidden = true;
+      if (btnToggle) btnToggle.textContent = 'Código';
+    };
+
+    return { caja, pre, lineas: [], finalizar };
   }
 
   function renderMarkdown(texto) {
@@ -1819,7 +1881,7 @@
     for (const linea of lineas) {
       const mFence = /^\s*```([a-zA-Z0-9_+-]*)\s*$/.exec(linea);
       if (mFence) {                                      // la fence abre y cierra un bloque de código
-        if (codigo) { raiz.append(codigo.caja); codigo = null; } else { cerrar(); codigo = crearBloqueCodigo(mFence[1]); }
+        if (codigo) { codigo.finalizar(); raiz.append(codigo.caja); codigo = null; } else { cerrar(); codigo = crearBloqueCodigo(mFence[1]); }
         continue;
       }
       if (codigo) { codigo.lineas.push(linea); codigo.pre.textContent = codigo.lineas.join('\n'); continue; }
@@ -1863,7 +1925,7 @@
         mdEnLinea(parrafo, linea.trim());
       }
     }
-    if (codigo) raiz.append(codigo.caja);                // una fence sin cerrar (el texto se recorta) igual se muestra
+    if (codigo) { codigo.finalizar(); raiz.append(codigo.caja); } // una fence sin cerrar (el texto se recorta) igual se muestra
     return raiz;
   }
 

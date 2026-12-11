@@ -62,8 +62,8 @@
   const ES_REMOTO = location.hostname.endsWith('.github.io');
   // raw.githubusercontent.com no tiene el tope de 60 consultas/h por IP de api.github.com (25 nov 2026: la IP de la casa quedó en 403 y el teléfono no descubría el túnel).
   // api.github.com queda solo como respaldo si raw trae en caché de 5 min la dirección vieja tras una rotación.
-  const URL_DIRECCION_RAW = 'https://raw.githubusercontent.com/javierigc07-debug/doof-web/tunel/tunel.json';
-  const URL_DIRECCION = 'https://api.github.com/repos/javierigc07-debug/doof-web/contents/tunel.json?ref=tunel';
+  const URL_DIRECCION_RAW = 'https://raw.githubusercontent.com/Doof-Org/doof-web/tunel/tunel.json';
+  const URL_DIRECCION = 'https://api.github.com/repos/Doof-Org/doof-web/contents/tunel.json?ref=tunel';
   const PATRON_TUNEL = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/;
   const ESPERA_NOVEDADES_S = 25;
   // Con esto el puente sabe qué pantalla mira (teléfono, ventana de la PC): si ninguna, una respuesta de Doof llega por push.
